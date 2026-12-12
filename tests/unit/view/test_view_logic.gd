@@ -1,0 +1,71 @@
+extends "res://tests/unit/unit_test.gd"
+## Pure logic of the 3D view: interpolation, animation timing, touch direction,
+## data files and the local save.
+
+const Fx := preload("res://tests/unit/sim/sim_fixtures.gd")
+
+
+func test_snapshots_interpolate_between_steps() -> void:
+	var state := Fx.state_with([{"team": 0, "pos": Vector2(0, 0)}])
+	var buffer := SnapshotBuffer.new()
+	state.clock = 1.0
+	buffer.record(state)
+	state.clock = 1.1
+	state.players[0].pos = Vector2(1, 0)
+	state.ball.place(Vector2(2, 0))
+	buffer.record(state)
+	var view := buffer.sample(1.05)
+	var pos: PackedVector2Array = view["pos"]
+	var vel: PackedVector2Array = view["vel"]
+	assert_near(pos[0].x, 0.5, 0.001, "halfway between two snapshots")
+	assert_near(vel[0].x, 10.0, 0.001, "speed measured from the two snapshots")
+	assert_near((view["ball"] as Vector3).x, 1.0, 0.001, "the ball is interpolated too")
+	var late := buffer.sample(5.0)
+	assert_near((late["pos"] as PackedVector2Array)[0].x, 1.0, 0.001, "times past the newest snapshot clamp to it")
+
+
+func test_animation_contact_lands_on_the_action() -> void:
+	var animator := ActionAnimator.new()
+	animator.view_delay = 0.15
+	animator.clip_info = {"pass": {"length": 0.45, "contact": 0.6}, "shot": {"length": 0.6, "contact": 0.533}}
+	var plan := animator.plan("pass", 10.0)
+	var contact := float(plan["start"]) + float(plan["duration"]) * 0.6
+	assert_eq(plan["state"], "pass", "a pass plays the pass clip, never the shot clip")
+	assert_true(10.0 - float(plan["start"]) <= animator.view_delay + 0.001, "the clip starts within the view delay")
+	assert_true(absf(contact - 10.0) <= 0.07, "the foot meets the ball within 70 ms of the real kick")
+	assert_true(float(plan["duration"]) >= 0.45 * animator.min_speedup - 0.001, "the clip is never sped up beyond the limit")
+	assert_eq(ActionAnimator.clip_for("dive"), "tech_save_dive", "a parried shot plays the dive")
+	assert_false(ActionAnimator.has_clip("dribble"), "a dribble touch stays in the running cycle")
+
+
+func test_joystick_follows_what_the_child_sees() -> void:
+	# Camera beyond the near touch line (+z), looking at the pitch (-z).
+	var camera_basis := Basis.looking_at(Vector3(0, -0.6, -1).normalized(), Vector3.UP)
+	var up := MatchCamera.screen_vector_to_field(Vector2(0, -1), camera_basis)
+	var right := MatchCamera.screen_vector_to_field(Vector2(1, 0), camera_basis)
+	assert_true(up.y < -0.9, "pushing up runs away from the camera (toward the far touch line)")
+	assert_true(right.x > 0.9, "pushing right runs toward the right of the screen")
+	assert_eq(MatchCamera.screen_vector_to_field(Vector2.ZERO, camera_basis), Vector2.ZERO, "no push, no run")
+
+
+func test_teams_and_texts_load() -> void:
+	var teams := GameData.teams()
+	assert_eq(teams.size(), 2, "two teams")
+	var cfg := SimConfig.load_default()
+	for team in teams:
+		for role in cfg.roles:
+			assert_true(team.player_in_slot(role.to_lower()) != null, "%s has a player for %s" % [team.id, role])
+	assert_eq(GameData.text("roles.GK.name"), "Gardien", "nested texts")
+	assert_true(GameData.view("view_delay") > 0.0, "view tuning is read")
+
+
+func test_profile_survives_a_save_and_load() -> void:
+	var save := SaveSystem.new()
+	save.path = "user://test_profile.json"
+	assert_eq(save.save_profile({"first_name": "Léa", "role": "FWD"}), OK, "the profile is written")
+	var loaded := save.load_profile()
+	assert_eq(loaded["first_name"], "Léa", "the name comes back")
+	assert_eq(loaded["role"], "FWD", "the role comes back")
+	assert_eq(int(loaded["version"]), SaveSystem.VERSION, "the save is versioned")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path))
+	assert_eq(save.load_profile()["first_name"], "", "no file gives a fresh profile")

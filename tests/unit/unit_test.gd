@@ -5,6 +5,8 @@ extends RefCounted
 
 ## Messages of failed assertions in the current test.
 var failures: Array[String] = []
+## The running SceneTree (for tests that add nodes).
+var tree: SceneTree
 
 
 ## Called before each test; override to build fixtures.

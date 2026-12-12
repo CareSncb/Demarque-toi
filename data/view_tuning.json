@@ -1,0 +1,29 @@
+{
+  "_note": "Réglages de l'affichage 3D du match (pas de règles de jeu ici).",
+  "view_delay": 0.15,
+  "snapshot_keep_seconds": 1.5,
+  "blend_seconds": 0.12,
+  "min_action_speedup": 0.55,
+
+  "camera_distance": 23.0,
+  "camera_height": 17.0,
+  "camera_fov": 42.0,
+  "camera_look_ahead": 1.5,
+  "camera_follow_ball": 0.7,
+  "camera_smoothing": 3.0,
+  "camera_x_limit": 6.0,
+  "camera_target_z": 1.5,
+
+  "ball_radius": 0.1,
+  "ring_radius": 0.55,
+  "player_scale": 0.82,
+
+  "joystick_radius": 70.0,
+  "joystick_dead_zone": 0.15,
+  "tap_pick_pixels": 70.0,
+  "button_size": 116.0,
+
+  "board_distance": 2.5,
+  "board_height": 0.55,
+  "ground_size": 90.0
+}

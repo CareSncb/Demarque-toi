@@ -1,0 +1,357 @@
+class_name MatchScreen
+extends Node3D
+## The landscape match: runs the simulation and shows it in 3D.
+## The simulation steps at a fixed rate; the screen shows it view_delay seconds
+## later, interpolated, so animations can lead into their ball contact.
+## Touch (or keyboard) drives the child's player through PlayerController.
+
+## Emitted when the child leaves the match (pause menu).
+signal quit_requested
+
+const RING_COLOR := Color("#ffd23f")
+
+var manager := MatchManager.new()
+var buffer := SnapshotBuffer.new()
+var animator := ActionAnimator.new()
+var camera: MatchCamera
+var controls: TouchControls
+var avatars: Array[MatchAvatar] = []
+var ball_node: MeshInstance3D
+var ring: MeshInstance3D
+var name_label: Label3D
+var view_time := 0.0
+var first_name := ""
+var role := "LEFT"
+var seed := 1
+## Joystick vector held by tests and captures (zero = use the real controls).
+var forced_stick := Vector2.ZERO
+## Player id the camera films up close (QA captures only), -1 = normal camera.
+var close_up_id := -1
+
+var _accumulator := 0.0
+var _last_action_time: Array[float] = []
+var _events_seen := 0
+var _score_label: Label
+var _banner: Label
+var _banner_until := 0.0
+var _pause_layer: Control
+var _keyboard_move := Vector2.ZERO
+
+
+## Chooses the child's name and role before the scene enters the tree.
+func configure(child_name: String, child_role: String, match_seed: int) -> void:
+	first_name = child_name
+	role = child_role
+	seed = match_seed
+
+
+func _ready() -> void:
+	manager.setup(seed, role)
+	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
+	animator.view_delay = GameData.view("view_delay")
+	animator.min_speedup = GameData.view("min_action_speedup")
+	add_child(PitchBuilder.build(manager.cfg))
+	_build_players()
+	ball_node = PitchBuilder.ball()
+	add_child(ball_node)
+	_build_marker()
+	camera = MatchCamera.new()
+	add_child(camera)
+	camera.setup()
+	camera.current = true
+	_build_hud()
+	for p in manager.state.players:
+		_last_action_time.append(p.action_time)
+	buffer.record(manager.state)
+	view_time = manager.state.clock - animator.view_delay
+
+
+func _build_players() -> void:
+	var teams := GameData.teams()
+	var library: AnimationLibrary = load(MangaRig.LIBRARY_PATH)
+	for clip in library.get_animation_list():
+		var animation := library.get_animation(clip)
+		animator.clip_info[String(clip)] = {"length": animation.length, "contact": float(animation.get_meta("contact", 0.5))}
+	for p in manager.state.players:
+		var team: TeamData = teams[p.team]
+		var player: PlayerData = team.player_in_slot(p.role.to_lower())
+		if player == null:
+			player = team.players[0]
+		if p.is_human:
+			player = PlayerData.from_dict({"id": "child", "number": player.number if player else 7,
+				"slot": p.role.to_lower(), "name": first_name, "look": player.look if player else {}})
+			player.is_avatar = true
+		var avatar := MatchAvatar.new()
+		avatar.name = "Player%d" % p.id
+		add_child(avatar)
+		avatar.setup(p.id, player, team, p.max_speed)
+		avatars.append(avatar)
+
+
+func _build_marker() -> void:
+	var torus := TorusMesh.new()
+	var radius := GameData.view("ring_radius")
+	torus.inner_radius = radius * 0.8
+	torus.outer_radius = radius
+	torus.rings = 32
+	torus.ring_segments = 8
+	var material := StandardMaterial3D.new()
+	material.albedo_color = RING_COLOR
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring = MeshInstance3D.new()
+	ring.name = "HumanRing"
+	ring.mesh = torus
+	ring.material_override = material
+	ring.scale = Vector3(1.0, 0.25, 1.0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
+	name_label = Label3D.new()
+	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label.text = first_name if not first_name.is_empty() else "TOI"
+	name_label.font_size = 64
+	name_label.pixel_size = 0.011
+	name_label.outline_size = 14
+	name_label.modulate = RING_COLOR
+	name_label.no_depth_test = true
+	add_child(name_label)
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	controls = TouchControls.new()
+	layer.add_child(controls)
+	controls.pitch_tapped.connect(_on_pitch_tapped)
+	controls.pass_pressed.connect(_on_pass_pressed)
+	controls.shoot_pressed.connect(func() -> void: manager.controller.request_shot())
+	controls.tackle_pressed.connect(func() -> void: manager.controller.request_tackle())
+	_score_label = Label.new()
+	_score_label.position = Vector2(0, 6)
+	_score_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_score_label.add_theme_font_size_override("font_size", 22)
+	_score_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_score_label.add_theme_constant_override("outline_size", 8)
+	_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_score_label)
+	_banner = Label.new()
+	_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_theme_font_size_override("font_size", 64)
+	_banner.add_theme_color_override("font_color", RING_COLOR)
+	_banner.add_theme_color_override("font_outline_color", Color.BLACK)
+	_banner.add_theme_constant_override("outline_size", 14)
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	layer.add_child(_banner)
+	var pause := Button.new()
+	pause.text = "II"
+	pause.custom_minimum_size = Vector2(56, 56)
+	pause.position = Vector2(12, 8)
+	pause.focus_mode = Control.FOCUS_NONE
+	pause.add_theme_font_size_override("font_size", 24)
+	pause.pressed.connect(_set_paused.bind(true))
+	layer.add_child(pause)
+	_pause_layer = _build_pause_menu()
+	layer.add_child(_pause_layer)
+
+
+func _build_pause_menu() -> Control:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.6)
+	shade.visible = false
+	shade.process_mode = Node.PROCESS_MODE_ALWAYS
+	var centre := CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(centre)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	centre.add_child(box)
+	var title := Label.new()
+	title.text = GameData.text("pause")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 40)
+	box.add_child(title)
+	for entry: Array in [["resume", _set_paused.bind(false)], ["quit", _quit]]:
+		var button := Button.new()
+		button.text = GameData.text(entry[0])
+		button.custom_minimum_size = Vector2(280, 72)
+		button.add_theme_font_size_override("font_size", 26)
+		button.pressed.connect(entry[1])
+		box.add_child(button)
+	return shade
+
+
+func _set_paused(paused: bool) -> void:
+	get_tree().paused = paused
+	_pause_layer.visible = paused
+	# A top-level Control is not resized by anchors: cover the viewport.
+	_pause_layer.position = Vector2.ZERO
+	_pause_layer.size = get_viewport().get_visible_rect().size
+
+
+func _quit() -> void:
+	get_tree().paused = false
+	quit_requested.emit()
+
+
+# --- Frame update -----------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_read_keyboard()
+	var dt := manager.cfg.t("fixed_dt")
+	_accumulator = minf(_accumulator + delta, 0.25)
+	while _accumulator >= dt:
+		manager.step(dt)
+		buffer.record(manager.state)
+		_collect_actions()
+		_accumulator -= dt
+	# Show the past by view_delay, plus the part of a step already elapsed.
+	view_time = buffer.latest_time() - animator.view_delay + _accumulator
+	render(delta)
+
+
+## Draws the state seen at view_time (public so tests and captures can call it).
+func render(delta: float) -> void:
+	var view := buffer.sample(view_time)
+	if view.is_empty():
+		return
+	var positions: PackedVector2Array = view["pos"]
+	var facings: PackedVector2Array = view["facing"]
+	var velocities: PackedVector2Array = view["vel"]
+	for avatar in avatars:
+		var i := avatar.sim_id
+		avatar.show_motion(positions[i], facings[i], velocities[i])
+		avatar.update_actions(view_time)
+	var ball: Vector3 = view["ball"]
+	ball_node.position = Vector3(ball.x, ball.y + GameData.view("ball_radius"), ball.z)
+	var me := manager.human()
+	var human_pos := positions[me.id] if me != null else Vector2.ZERO
+	ring.position = Vector3(human_pos.x, 0.03, human_pos.y)
+	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
+	if close_up_id >= 0:
+		var subject := positions[close_up_id]
+		camera.position = Vector3(subject.x + 1.5, 2.2, subject.y + 4.5)
+		camera.look_at(Vector3(subject.x, 0.8, subject.y), Vector3.UP)
+	else:
+		camera.follow(Vector2(ball.x, ball.z), human_pos, delta)
+	_update_hud()
+
+
+func _collect_actions() -> void:
+	var state := manager.state
+	for p in state.players:
+		if p.action_time != _last_action_time[p.id]:
+			_last_action_time[p.id] = p.action_time
+			if ActionAnimator.has_clip(p.action):
+				var plan := animator.plan(p.action, p.action_time)
+				plan["facing"] = p.facing
+				avatars[p.id].queue_action(plan)
+	while _events_seen < state.events.size():
+		var e: Dictionary = state.events[_events_seen]
+		_events_seen += 1
+		if e["type"] == "goal":
+			var scorers: int = e["team"]
+			for p in state.players:
+				var kind := "celebrate" if p.team == scorers else "dejected"
+				var plan := animator.plan(kind, float(e["t"]) + 0.3)
+				avatars[p.id].queue_action(plan)
+			_show_banner(GameData.text("goal"), float(e["t"]) + animator.view_delay)
+		elif e["type"] == "half_time":
+			_show_banner(GameData.text("half_time"), float(e["t"]))
+		elif e["type"] == "full_time":
+			_show_banner(GameData.text("full_time"), float(e["t"]))
+
+
+func _show_banner(text: String, at: float) -> void:
+	_banner.text = text
+	_banner_until = at + 2.0
+	_banner.set_meta("from", at)
+
+
+func _update_hud() -> void:
+	var state := manager.state
+	var minutes := int(state.clock) / 60
+	var seconds := int(state.clock) % 60
+	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [GameData.text("home_team"), state.score[0], state.score[1],
+		GameData.text("away_team"), minutes, seconds]
+	_score_label.size.x = get_viewport().get_visible_rect().size.x
+	_score_label.position.x = 0.0
+	var from := float(_banner.get_meta("from", -10.0))
+	_banner.visible = view_time >= from and view_time < _banner_until
+	if _banner.visible:
+		var screen := get_viewport().get_visible_rect().size
+		_banner.size = Vector2(screen.x, 90)
+		_banner.position = Vector2(0, screen.y * 0.3)
+	var me := manager.human()
+	if me != null:
+		var has_ball := state.carrier_id == me.id
+		var c := state.carrier()
+		var can_tackle := c != null and c.team != me.team and c.pos.distance_to(me.pos) < manager.cfg.t("tackle_range") + 1.5
+		controls.show_buttons(has_ball, can_tackle)
+
+
+# --- Child input ------------------------------------------------------------
+
+func _read_keyboard() -> void:
+	var move := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): move.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): move.x += 1.0
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): move.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): move.y += 1.0
+	var stick: Vector2 = forced_stick
+	if stick == Vector2.ZERO and controls != null:
+		stick = controls.stick()
+	var screen_move: Vector2 = stick if stick.length() > 0.0 else move.limit_length(1.0)
+	if screen_move.length() > 0.0 or manager.controller.active:
+		manager.controller.set_move(camera.screen_to_field_direction(screen_move))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_SPACE: manager.controller.request_shot()
+			KEY_E: manager.controller.request_tackle()
+			KEY_F: _on_pass_pressed()
+			KEY_ESCAPE: _set_paused(not get_tree().paused)
+
+
+## A tap on a teammate passes to him; a tap on empty grass passes into space.
+func _on_pitch_tapped(screen_position: Vector2) -> void:
+	var me := manager.human()
+	if me == null or manager.state.carrier_id != me.id:
+		return
+	var best: SimPlayer = null
+	var best_pixels := GameData.view("tap_pick_pixels")
+	for mate in manager.state.teammates(me):
+		var on_screen := camera.unproject_position(Vector3(mate.pos.x, 0.9, mate.pos.y))
+		var pixels := on_screen.distance_to(screen_position)
+		if pixels < best_pixels:
+			best_pixels = pixels
+			best = mate
+	if best != null:
+		manager.controller.request_pass(best.pos)
+		return
+	var point: Variant = camera.field_point(screen_position)
+	if point != null:
+		manager.controller.request_pass(point)
+
+
+## PASSE button: to the teammate best placed in the running direction.
+func _on_pass_pressed() -> void:
+	var me := manager.human()
+	if me == null or manager.state.carrier_id != me.id:
+		return
+	var direction := manager.controller.move if manager.controller.move.length() > 0.2 else me.facing
+	var best: SimPlayer = null
+	var best_score := -INF
+	for mate in manager.state.teammates(me):
+		var to_mate := mate.pos - me.pos
+		var aligned := direction.normalized().dot(to_mate.normalized())
+		var open := manager.engine.lane_safety(me.pos, mate.pos, me.team, manager.engine.pass_speed_for(to_mate.length()))
+		var score := aligned + open * 1.5 - (0.6 if mate.is_keeper else 0.0)
+		if score > best_score:
+			best_score = score
+			best = mate
+	if best != null:
+		manager.controller.request_pass(best.pos)

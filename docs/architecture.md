@@ -3,7 +3,7 @@
 ## Principe
 
 Le match est une **simulation à pas fixe (30 pas par seconde), sans affichage**, écrite
-en GDScript pur (`RefCounted`). L'affichage (vue de dessus aujourd'hui, 3D à l'étape 2)
+en GDScript pur (`RefCounted`). L'affichage (match 3D en paysage, vue de dessus de contrôle)
 lit l'état et ne décide de rien. Avantages :
 
 - le moteur tactique et l'IA se testent sans écran (`tests/unit/sim/`) ;
@@ -23,9 +23,16 @@ lit l'état et ne décide de rien. Avantages :
 | TeamBrain | `src/sim/team_brain.gd` | Rôles collectifs : 1 porteur / appuis / 1 appel ; 1 presseur / 1 couverture / marquage ; 1 seul sur un ballon libre | 1 ✔ |
 | AIPlayerController | `src/sim/ai_player_controller.gd` | Transforme un rôle en déplacement ; choix du porteur (passe, conduite, tir, protection) | 1 ✔ |
 | BallActions | `src/sim/ball_actions.gd` | Passe, tir, touche de conduite, tacle : mêmes règles pour l'IA et l'enfant | 1 ✔ |
-| PlayerController | `src/sim/player_controller.gd` | Intentions de l'enfant, quel que soit l'appareil ; pilote auto quand il ne touche à rien | 1 ✔ (clavier) / 2 (tactile) |
+| PlayerController | `src/sim/player_controller.gd` | Intentions de l'enfant, quel que soit l'appareil ; pilote auto quand il ne touche à rien | 1 ✔ (clavier) / 2 ✔ (tactile) |
 | MatchManager | `src/sim/match_manager.gd` | Boucle du match, contacts, sorties, remises en jeu, buts, mi-temps | 1 ✔ |
-| Rendu 3D + caméra paysage | `src/view/` | Joueurs animés selon `action`, ballon, terrain | 2 |
+| SnapshotBuffer | `src/view/snapshot_buffer.gd` | Garde les derniers pas de la simulation ; l'écran montre le passé de 0,15 s, interpolé | 2 ✔ |
+| ActionAnimator | `src/view/action_animator.gd` | Choisit le geste (passe, tir, contrôle, tacle, arrêt, plongeon…) et le cale pour que le pied touche le ballon au moment exact de la simulation | 2 ✔ |
+| MatchAvatar + MangaRig | `src/view/match_avatar.gd`, `src/characters/` | Personnages 3D (corps Quaternius CC0, shaders toon), mélange arrêt/trot/sprint selon la vitesse | 2 ✔ |
+| MatchCamera | `src/view/match_camera.gd` | Caméra de côté qui suit le ballon et l'enfant ; convertit le joystick en direction sur le terrain | 2 ✔ |
+| TouchControls | `src/view/touch_controls.gd` | Joystick flottant, boutons PASSE / TIR / TACLE, toucher un copain pour lui passer | 2 ✔ |
+| MatchScreen | `src/view/match_screen.gd` | Écran du match : terrain, joueurs, anneau, score, pause | 2 ✔ |
+| HomeScreen + PositionPicker | `src/ui/` | Accueil portrait : prénom, choix du poste sur un mini-terrain | 2 ✔ |
+| SaveSystem (profil) | `src/core/save_system.gd` | Sauvegarde locale versionnée, écrite dans un fichier temporaire puis renommée | 2 ✔ (profil) / 8 (complet) |
 | PositionAnalyzer | `src/analysis/` | Zone et position idéales de l'enfant, calculées par `TacticalEngine.best_support_point` et les rôles de `TeamBrain` | 3 |
 | DecisionAnalyzer | `src/analysis/` | Compare le choix de l'enfant aux options notées ; distingue erreur et risque défendable | 3 |
 | EducationalFeedback | `src/analysis/` | 3 niveaux, rythme adapté (ballon arrêté), cercle au sol, flèche, phrase, voix | 3 |
@@ -60,4 +67,8 @@ x va de but à but (l'équipe 0 attaque vers +x). y va d'une ligne de touche à 
 
 ## Orientation
 
-Les menus seront en portrait et le match en paysage (décision du 12/12/2026).
+Les menus sont en portrait et le match en paysage (décision du 12/12/2026). `ScreenOrientation` change l'orientation et la taille de référence (390 × 844 ou 844 × 390) en passant d'un écran à l'autre.
+
+## Ce que voit l'enfant et ce que calcule la simulation
+
+L'écran affiche la simulation avec 0,15 s de retard. Ce petit décalage permet de connaître chaque geste avant qu'il apparaisse : le joueur arme sa jambe avant le moment où la simulation frappe le ballon, et le pied touche le ballon à l'instant exact du tir. Un geste n'est jamais accéléré au-delà d'un réglage (`min_action_speedup`). Pendant un geste, le corps reste tourné dans la direction de la passe ou du tir.

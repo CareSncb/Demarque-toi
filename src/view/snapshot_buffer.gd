@@ -1,0 +1,63 @@
+class_name SnapshotBuffer
+extends RefCounted
+## Keeps the last simulation states so the 3D view can show them a little
+## later (view_delay) and smoothly: the sim steps at 30 Hz, the screen at 60.
+## Showing the past by a fraction of a second also lets an animation start
+## BEFORE its ball contact, so the foot meets the ball on screen.
+
+## Each snapshot: {t, pos: PackedVector2Array, facing: PackedVector2Array,
+## ball: Vector3}.
+var snapshots: Array[Dictionary] = []
+var keep_seconds := 1.5
+
+
+## Records the state of `state` at its current clock.
+func record(state: MatchState) -> void:
+	var positions := PackedVector2Array()
+	var facings := PackedVector2Array()
+	for p in state.players:
+		positions.append(p.pos)
+		facings.append(p.facing)
+	var ball := Vector3(state.ball.pos.x, state.ball.height, state.ball.pos.y)
+	if not snapshots.is_empty() and state.clock < float(snapshots[-1]["t"]):
+		snapshots.clear()
+	snapshots.append({"t": state.clock, "pos": positions, "facing": facings, "ball": ball})
+	while snapshots.size() > 2 and float(snapshots[-1]["t"]) - float(snapshots[0]["t"]) > keep_seconds:
+		snapshots.pop_front()
+
+
+## Clock of the newest snapshot (0 when empty).
+func latest_time() -> float:
+	return float(snapshots[-1]["t"]) if not snapshots.is_empty() else 0.0
+
+
+## Interpolated view at time `t`: {pos, facing, vel, ball}; clamped to the
+## oldest/newest snapshot. Empty dictionary when nothing was recorded.
+func sample(t: float) -> Dictionary:
+	if snapshots.is_empty():
+		return {}
+	var older: Dictionary = snapshots[0]
+	var newer: Dictionary = snapshots[0]
+	for snapshot in snapshots:
+		newer = snapshot
+		if float(snapshot["t"]) >= t:
+			break
+		older = snapshot
+	var t0 := float(older["t"])
+	var t1 := float(newer["t"])
+	var w := 0.0 if t1 - t0 < 0.0001 else clampf((t - t0) / (t1 - t0), 0.0, 1.0)
+	var span := maxf(t1 - t0, 0.0001)
+	var a: PackedVector2Array = older["pos"]
+	var b: PackedVector2Array = newer["pos"]
+	var fa: PackedVector2Array = older["facing"]
+	var fb: PackedVector2Array = newer["facing"]
+	var positions := PackedVector2Array()
+	var facings := PackedVector2Array()
+	var velocities := PackedVector2Array()
+	for i in a.size():
+		positions.append(a[i].lerp(b[i], w))
+		var facing := fa[i].lerp(fb[i], w)
+		facings.append(facing.normalized() if facing.length() > 0.001 else fb[i])
+		velocities.append((b[i] - a[i]) / span if t1 > t0 else Vector2.ZERO)
+	var ball: Vector3 = (older["ball"] as Vector3).lerp(newer["ball"], w)
+	return {"pos": positions, "facing": facings, "vel": velocities, "ball": ball}

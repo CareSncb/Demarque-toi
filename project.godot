@@ -13,20 +13,26 @@ config_version=5
 config/name="Demarque-toi"
 config/description="Simulateur pédagogique de football à 5 pour enfants."
 config/features=PackedStringArray("4.7", "Mobile")
-run/main_scene="res://src/debug/sim_debug_view.tscn"
+run/main_scene="res://src/app.tscn"
 run/max_fps=60
 
 [display]
 
-window/size/viewport_width=844
-window/size/viewport_height=390
-window/size/window_width_override=1266
-window/size/window_height_override=585
+window/size/viewport_width=390
+window/size/viewport_height=844
+window/size/window_width_override=585
+window/size/window_height_override=1266
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=4
+window/handheld/orientation=1
+
+[gui]
+
+theme/custom_font="res://assets/fonts/Andika-Bold.ttf"
 
 [rendering]
 
 renderer/rendering_method="mobile"
+lights_and_shadows/directional_shadow/size.mobile=2048
 textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1

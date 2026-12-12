@@ -1,0 +1,33 @@
+{
+  "_note": "Deux équipes de foot à 5. L'équipe 'home' est celle de l'enfant ; son joueur prend le poste choisi. Couleurs et looks modifiables ici.",
+  "teams": [
+    {
+      "id": "bleus",
+      "name": {"fr": "Les Bleus"},
+      "home": true,
+      "kit": {"main": "#2f7de1", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#2f7de1", "pattern": "plain",
+              "keeper": "#f2c230", "keeper_secondary": "#1a1a1a"},
+      "players": [
+        {"id": "b_gk", "number": 1, "slot": "gk", "name": "Lucas", "look": {"body": "male", "height": 0.97, "skin": 0, "hair": "buzz", "hair_color": "#6b4a2b", "accessory": "gloves"}},
+        {"id": "b_def", "number": 4, "slot": "def", "name": "Inès", "look": {"body": "female", "height": 0.95, "skin": 2, "hair": "tied_back", "hair_color": "#20140f"}},
+        {"id": "b_left", "number": 7, "slot": "left", "name": "Noah", "look": {"body": "male", "height": 0.93, "skin": 1, "hair": "spiky", "hair_color": "#2a1f33"}},
+        {"id": "b_right", "number": 8, "slot": "right", "name": "Yasmine", "look": {"body": "female", "height": 0.94, "skin": 3, "hair": "curly", "hair_color": "#120c0a"}},
+        {"id": "b_fwd", "number": 9, "slot": "fwd", "name": "Arthur", "look": {"body": "male", "height": 0.96, "skin": 0, "hair": "swept", "hair_color": "#c99a4e"}}
+      ]
+    },
+    {
+      "id": "rouges",
+      "name": {"fr": "Les Rouges"},
+      "home": false,
+      "kit": {"main": "#e2453c", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#e2453c", "pattern": "plain",
+              "keeper": "#23a36e", "keeper_secondary": "#10202a"},
+      "players": [
+        {"id": "r_gk", "number": 1, "slot": "gk", "name": "Hugo", "look": {"body": "male", "height": 0.98, "skin": 1, "hair": "side_part", "hair_color": "#3a2618", "accessory": "gloves"}},
+        {"id": "r_def", "number": 5, "slot": "def", "name": "Sami", "look": {"body": "male", "height": 0.96, "skin": 2, "hair": "buzz", "hair_color": "#120c0a"}},
+        {"id": "r_left", "number": 6, "slot": "left", "name": "Lina", "look": {"body": "female", "height": 0.93, "skin": 0, "hair": "braids", "hair_color": "#b5651d"}},
+        {"id": "r_right", "number": 10, "slot": "right", "name": "Adam", "look": {"body": "male", "height": 0.94, "skin": 3, "hair": "curly", "hair_color": "#0e0a08"}},
+        {"id": "r_fwd", "number": 11, "slot": "fwd", "name": "Zoé", "look": {"body": "female", "height": 0.95, "skin": 1, "hair": "long_band", "hair_color": "#4a2c1a", "accessory": "headband"}}
+      ]
+    }
+  ]
+}

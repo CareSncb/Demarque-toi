@@ -22,3 +22,6 @@ Thumbs.db
 Desktop.ini
 .vscode/settings.json
 .idea/
+
+# QA evidence is not a Godot resource (production/.gdignore)
+production/**/*.import

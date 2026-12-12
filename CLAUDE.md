@@ -12,5 +12,9 @@
   Mettre `APPDATA` sur `.godot/appdata` (Godot ne peut pas écrire dans le vrai %APPDATA%).
   - Après avoir ajouté un `class_name` : `--headless --path . --import`.
   - Tests : `--headless --path . -s res://tests/unit/run_unit_tests.gd`.
-  - Capture : `--path . --resolution 1266x585 -- --capture=<png> --seconds=<n> --seed=<n>`.
+  - Capture : `--path . -- --screen=home|match --capture=<png> [--seconds=<n>] [--seed=<n>] [--role=FWD]`
+    `[--until=<événement> --after=<s> --close_up=1] [--pause=1]` (voir l'en-tête de `src/app.gd`).
+  - Vue de dessus : `--path . --resolution 1266x585 res://src/debug/sim_debug_view.tscn -- --capture=<png> --seconds=<n>`.
+  - Performance : `--path . --disable-vsync -- --screen=match --measure=<s>` (avec la vsync, l'écran du PC plafonne à 30 i/s).
+- `production/` a un `.gdignore` : les captures ne sont pas importées par Godot.
 - Chaque étape visible se prouve par une capture gardée dans `production/qa/evidence/`.

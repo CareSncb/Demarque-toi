@@ -1,0 +1,28 @@
+{
+  "title": "Démarque-toi",
+  "subtitle": "Apprends où te placer sur le terrain !",
+  "name_label": "Ton prénom",
+  "name_placeholder": "Écris ton prénom",
+  "position_label": "Choisis ton poste",
+  "play": "JOUER",
+  "pass": "PASSE",
+  "shoot": "TIR",
+  "tackle": "TACLE",
+  "pause": "Pause",
+  "resume": "Reprendre",
+  "quit": "Quitter le match",
+  "home_team": "BLEUS",
+  "away_team": "ROUGES",
+  "goal": "BUT !",
+  "half_time": "Mi-temps",
+  "full_time": "Fin du match",
+  "joystick_hint": "Glisse ici pour courir",
+  "tap_hint": "Touche un copain pour lui passer le ballon",
+  "roles": {
+    "GK": {"name": "Gardien", "short": "GB", "job": "Tu protèges le but. Place-toi entre le ballon et le but, et relance vers un copain libre."},
+    "DEF": {"name": "Défenseur", "short": "DEF", "job": "Tu restes derrière tes copains. Tu empêches l'attaquant d'aller vers notre but."},
+    "LEFT": {"name": "Milieu gauche", "short": "MG", "job": "Tu aides partout sur le côté gauche : tu t'écartes pour recevoir et tu reviens défendre."},
+    "RIGHT": {"name": "Milieu droit", "short": "MD", "job": "Tu aides partout sur le côté droit : tu t'écartes pour recevoir et tu reviens défendre."},
+    "FWD": {"name": "Attaquant", "short": "ATT", "job": "Tu es devant. Tu cherches l'espace libre pour recevoir et tu tires au but."}
+  }
+}

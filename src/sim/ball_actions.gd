@@ -57,6 +57,7 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int) -> void
 		lift = cfg.t("chip_lift")
 		speed *= 0.85
 	var dir := (point - p.pos).normalized().rotated(_strike_error(p, cfg.t("pass_error")))
+	p.facing = dir
 	state.ball.kick(dir, speed, lift)
 	_after_strike(p)
 	state.pending_pass = {"from": p.id, "team": p.team, "target_id": receiver_id,
@@ -75,6 +76,7 @@ func shoot(p: SimPlayer, aim: Vector2) -> bool:
 	var speed := cfg.t("shot_speed") * lerpf(0.8, 1.1, p.skill)
 	var lift := state.rng.randf_range(0.0, 2.2)
 	var curl := state.rng.randf_range(-0.25, 0.25)
+	p.facing = dir
 	state.ball.kick(dir, speed, lift, curl)
 	_after_strike(p)
 	state.pending_shot = {"from": p.id, "team": p.team, "time": state.clock}
@@ -116,6 +118,7 @@ func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 		return true
 	defender.stun = cfg.t("beaten_stun")
 	defender.set_action("beaten", state.clock)
+	carrier.set_action("feint", state.clock)
 	state.log_event("dribble_beat", carrier.team, carrier.id, {"against": defender.id})
 	return false
 

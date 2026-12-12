@@ -9,6 +9,8 @@ const SUITES: Array[String] = [
 	"res://tests/unit/sim/test_tactical_engine.gd",
 	"res://tests/unit/sim/test_team_brain.gd",
 	"res://tests/unit/sim/test_ai_coherence.gd",
+	"res://tests/unit/view/test_view_logic.gd",
+	"res://tests/unit/view/test_screens.gd",
 ]
 
 
@@ -30,8 +32,9 @@ func _run() -> void:
 			if not name.begins_with("test_"):
 				continue
 			var suite: RefCounted = script.new()
+			suite.set("tree", self)
 			suite.call("before_each")
-			suite.call(name)
+			await suite.call(name)
 			var failures: Array = suite.get("failures")
 			if failures.is_empty():
 				passed += 1

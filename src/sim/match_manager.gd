@@ -242,9 +242,9 @@ func _contacts() -> void:
 		state.last_touch_team = best.team
 		state.last_touch_id = best.id
 		if hands and shot_on:
+			# The shot stays "pending": if the parry goes in, the shooter scored.
 			best.set_action("dive", state.clock)
 			state.log_event("save", best.team, best.id, {"parried": true})
-			state.pending_shot = {}
 		else:
 			best.set_action("miscontrol", state.clock)
 			state.log_event("miscontrol", best.team, best.id)
@@ -319,7 +319,8 @@ func _check_out_of_play() -> void:
 func _goal(team: int) -> void:
 	state.score[team] += 1
 	var scorer := int(state.pending_shot.get("from", state.last_touch_id))
-	state.log_event("goal", team, scorer, {"score": "%d-%d" % [state.score[0], state.score[1]]})
+	var own_goal := state.player(scorer) != null and state.player(scorer).team != team
+	state.log_event("goal", team, scorer, {"score": "%d-%d" % [state.score[0], state.score[1]], "own_goal": own_goal})
 	state.pending_shot = {}
 	state.pending_pass = {}
 	_kickoff(1 - team, false)
