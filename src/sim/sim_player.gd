@@ -1,0 +1,93 @@
+class_name SimPlayer
+extends RefCounted
+## One player of the simulation: body state, current team job and visible action.
+## Movement is steering toward `target` with acceleration limits, so players
+## curve, brake and turn like children running rather than snapping to points.
+
+var id := 0
+## 0 = home (attacks +x), 1 = away.
+var team := 0
+## Formation role: GK, DEF, LEFT, RIGHT, FWD.
+var role := ""
+var is_keeper := false
+## True for the child's player (moved by PlayerController when it is active).
+var is_human := false
+
+var pos := Vector2.ZERO
+var vel := Vector2.ZERO
+var facing := Vector2.RIGHT
+## Point the player is running to and the speed wanted on the way.
+var target := Vector2.ZERO
+var desired_speed := 0.0
+## Direction the carrier dribbles in (zero = keep the ball close / shield).
+var dribble_dir := Vector2.ZERO
+
+## Technique and decision quality, 0..1.
+var skill := 0.6
+var max_speed := 5.0
+## Personal reaction time, in seconds.
+var reaction := 0.3
+
+## Team job given by TeamBrain: shape, support, run, press, cover, mark,
+## chase, receive, carry, keeper, take.
+var job := "shape"
+## Opponent id this player marks (job "mark"), else -1.
+var mark_id := -1
+## Last visible action, for presentation and statistics: run, pass, shot,
+## control, miscontrol, dribble, shield, tackle, beaten, save, dive.
+var action := "idle"
+var action_time := 0.0
+
+## Timers (seconds).
+var think_timer := 0.0
+var kick_cooldown := 0.0
+var tackle_cooldown := 0.0
+var stun := 0.0
+var hold_timer := 0.0
+## Set by the AI when it wants to try a standing tackle this tick.
+var wants_tackle := false
+## A restart taker that must pass (goal kick, corner).
+var must_pass := false
+
+
+## Records a visible action.
+func set_action(name: String, clock: float) -> void:
+	action = name
+	action_time = clock
+
+
+## Moves the player one step toward `target`.
+func steer(dt: float, cfg: SimConfig) -> void:
+	var wanted_speed := desired_speed
+	if stun > 0.0:
+		wanted_speed = minf(wanted_speed, max_speed * 0.25)
+	var to_target := target - pos
+	var dist := to_target.length()
+	var slow_radius := cfg.t("arrive_radius")
+	if dist < slow_radius:
+		wanted_speed *= dist / slow_radius
+	var desired := Vector2.ZERO
+	if dist > 0.05:
+		desired = to_target / dist * wanted_speed
+	var change := desired - vel
+	var limit := cfg.t("accel") if desired.length() >= vel.length() else cfg.t("decel")
+	# Turning hard at speed costs grip: sharp turns accelerate less.
+	if vel.length() > 1.0 and desired.length() > 0.1:
+		var turn := vel.normalized().dot(desired.normalized())
+		limit *= lerpf(0.55, 1.0, (turn + 1.0) * 0.5)
+	var max_change := limit * dt
+	if change.length() > max_change:
+		change = change.normalized() * max_change
+	vel += change
+	pos += vel * dt
+	var look := vel if vel.length() > 0.3 else dribble_dir
+	if look.length() > 0.01:
+		facing = facing.slerp(look.normalized(), clampf(cfg.t("turn_rate") * dt, 0.0, 1.0)).normalized()
+
+
+## Counts timers down.
+func tick_timers(dt: float) -> void:
+	think_timer -= dt
+	kick_cooldown = maxf(0.0, kick_cooldown - dt)
+	tackle_cooldown = maxf(0.0, tackle_cooldown - dt)
+	stun = maxf(0.0, stun - dt)

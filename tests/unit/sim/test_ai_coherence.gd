@@ -1,0 +1,129 @@
+extends "res://tests/unit/unit_test.gd"
+## Plays whole AI-only matches and checks that the ten players stay coherent:
+## no swarm on the ball, spread out, keepers home, the ball circulates.
+## Thresholds describe credible youth 5-a-side, not a perfect team.
+
+const Fx := preload("res://tests/unit/sim/sim_fixtures.gd")
+const SECONDS := 240.0
+const SEEDS: Array[int] = [7, 21, 99]
+
+
+## Plays `SECONDS` and returns measured values.
+func _measure(seed: int) -> Dictionary:
+	var m := Fx.match(seed)
+	var cfg := m.cfg
+	var dt := cfg.t("fixed_dt")
+	var steps := int(SECONDS / dt)
+	var live := 0
+	var swarm := 0
+	var near_sum := 0
+	var spacing_sum := 0.0
+	var spacing_n := 0
+	var keeper_home := 0
+	var out_of_bounds := 0
+	var nan_found := false
+	var stuck := 0
+	var last_ball := m.state.ball.pos
+	for _i in steps:
+		m.step(dt)
+		var s := m.state
+		for p in s.players:
+			if is_nan(p.pos.x) or is_nan(p.pos.y):
+				nan_found = true
+			if absf(p.pos.x) > cfg.half_length + 1.01 or absf(p.pos.y) > cfg.half_width + 1.01:
+				out_of_bounds += 1
+		if is_nan(s.ball.pos.x):
+			nan_found = true
+		if not s.in_play():
+			continue
+		live += 1
+		for team in 2:
+			var near := 0
+			var field := s.outfield(team)
+			for p in field:
+				if p.pos.distance_to(s.ball.pos) < 4.0:
+					near += 1
+				var nearest := INF
+				for q in field:
+					if q != p:
+						nearest = minf(nearest, q.pos.distance_to(p.pos))
+				spacing_sum += nearest
+				spacing_n += 1
+			near_sum += near
+			if near >= 3:
+				swarm += 1
+			var k := s.keeper(team)
+			if k.pos.distance_to(s.own_goal(team)) < 8.0:
+				keeper_home += 1
+		if s.ball.pos.distance_to(last_ball) < 0.01:
+			stuck += 1
+		last_ball = s.ball.pos
+	var st := m.state
+	return {
+		"live": live,
+		"avg_near": float(near_sum) / maxf(1.0, live * 2.0),
+		"swarm": float(swarm) / maxf(1.0, live * 2.0),
+		"spacing": spacing_sum / maxf(1.0, spacing_n),
+		"keeper_home": float(keeper_home) / maxf(1.0, live * 2.0),
+		"out": out_of_bounds,
+		"nan": nan_found,
+		"stuck": float(stuck) / maxf(1.0, live),
+		"passes": st.events_of("pass").size(),
+		"completed": st.events_of("pass_complete").size(),
+		"interceptions": st.events_of("interception").size(),
+		"tackles": st.events_of("tackle_won").size(),
+		"changes": st.events_of("possession_change").size(),
+		"shots": st.events_of("shot").size(),
+		"goals": st.score[0] + st.score[1],
+		"saves": st.events_of("save").size(),
+		"missed": st.events_of("shot_missed").size(),
+		"blocks": st.events_of("block").size(),
+		"dribbles": st.events_of("dribble_beat").size(),
+		"restarts": st.events_of("restart").size(),
+		"hash": st.state_hash(),
+	}
+
+
+func test_ten_players_stay_coherent_over_whole_matches() -> void:
+	for seed in SEEDS:
+		var r := _measure(seed)
+		note("seed %d: near %.2f swarm %.1f%% spacing %.1fm keeper %.0f%% stuck %.0f%% | passes %d (%d ok) int %d tackles %d changes %d shots %d goals %d restarts %d" % [
+			seed, r["avg_near"], r["swarm"] * 100.0, r["spacing"], r["keeper_home"] * 100.0, r["stuck"] * 100.0,
+			r["passes"], r["completed"], r["interceptions"], r["tackles"], r["changes"], r["shots"], r["goals"], r["restarts"]])
+		note("         shots: %d saves, %d missed, %d blocked; %d dribbles past a defender" % [r["saves"], r["missed"], r["blocks"], r["dribbles"]])
+		assert_false(r["nan"], "seed %d: no NaN positions" % seed)
+		assert_eq(r["out"], 0, "seed %d: nobody leaves the pitch surroundings" % seed)
+		assert_true(r["live"] > int(SECONDS / 0.0333333 * 0.5), "seed %d: the ball is in play most of the time" % seed)
+		assert_true(r["avg_near"] <= 1.6, "seed %d: on average at most 1.6 players per team near the ball" % seed)
+		assert_true(r["swarm"] < 0.08, "seed %d: three or more teammates on the ball under 8%% of the time" % seed)
+		assert_true(r["spacing"] >= 5.0, "seed %d: teammates keep about 5 m apart" % seed)
+		assert_true(r["keeper_home"] > 0.85, "seed %d: keepers stay near their goal" % seed)
+		assert_true(r["passes"] >= 25, "seed %d: the ball circulates by passing" % seed)
+		assert_true(float(r["completed"]) / maxf(1.0, r["passes"]) > 0.45, "seed %d: about half the passes arrive" % seed)
+		assert_true(r["changes"] >= 6, "seed %d: possession changes hands" % seed)
+		assert_true(r["shots"] >= 2, "seed %d: teams create shots" % seed)
+		assert_true(r["stuck"] < 0.25, "seed %d: the game does not freeze" % seed)
+
+
+func test_same_seed_same_match() -> void:
+	var a := Fx.match(5)
+	var b := Fx.match(5)
+	var c := Fx.match(6)
+	a.run_seconds(30.0)
+	b.run_seconds(30.0)
+	c.run_seconds(30.0)
+	assert_eq(a.state.state_hash(), b.state.state_hash(), "the same seed replays the same match")
+	assert_true(a.state.state_hash() != c.state.state_hash(), "another seed plays another match")
+
+
+func test_human_player_obeys_the_controller() -> void:
+	var m := MatchManager.new()
+	m.setup(3, "LEFT")
+	var me := m.human()
+	assert_true(me != null and me.is_human, "the child's player exists")
+	m.run_seconds(3.0)
+	var start := me.pos
+	m.controller.set_move(Vector2(0, 1))
+	m.run_seconds(1.0)
+	assert_true(me.pos.y - start.y > 2.0, "the child's player runs where the controller points")
+	assert_false(me.job.is_empty(), "the child still gets a recommended job")

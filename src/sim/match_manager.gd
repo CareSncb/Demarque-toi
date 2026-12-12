@@ -1,0 +1,402 @@
+class_name MatchManager
+extends RefCounted
+## Runs a 5-a-side match at a fixed time step, without any graphics.
+## Order of one step: restarts, team jobs, individual thinking, movement,
+## tackles, dribble touches, ball physics, ball contacts, possession, out of play.
+## Deterministic for a given seed (one RandomNumberGenerator in MatchState).
+
+var cfg: SimConfig
+var state: MatchState
+var engine: TacticalEngine
+var actions: BallActions
+var ai: AIPlayerController
+var brains: Array[TeamBrain] = []
+## The child's controller (used when a player is_human).
+var controller := PlayerController.new()
+var human_id := -1
+var _assign_timer := 0.0
+
+
+## Creates the 10 players and the kickoff. `human_role` ("" = all AI) is the
+## role the child plays in team 0.
+func setup(seed: int, human_role: String = "", config: SimConfig = null) -> void:
+	cfg = config if config != null else SimConfig.load_default()
+	state = MatchState.new()
+	state.cfg = cfg
+	state.rng.seed = seed
+	engine = TacticalEngine.new(state)
+	actions = BallActions.new(state, engine)
+	ai = AIPlayerController.new(state, engine, actions)
+	brains = [TeamBrain.new(0, state, engine), TeamBrain.new(1, state, engine)]
+	var skills := [cfg.t("team_skill_home"), cfg.t("team_skill_away")]
+	for team in 2:
+		for role in cfg.roles:
+			var p := SimPlayer.new()
+			p.id = state.players.size()
+			p.team = team
+			p.role = role
+			p.is_keeper = role == "GK"
+			# Each child is a little different: skill +-0.1 around the team level.
+			p.skill = clampf(skills[team] + state.rng.randf_range(-0.1, 0.1), 0.1, 1.0)
+			p.max_speed = cfg.t("player_base_speed") * lerpf(0.88, 1.08, p.skill)
+			p.reaction = cfg.t("reaction_time") + cfg.t("reaction_spread") * (1.0 - p.skill)
+			p.think_timer = state.rng.randf_range(0.0, cfg.t("think_interval"))
+			if team == 0 and role == human_role:
+				p.is_human = true
+				human_id = p.id
+			state.players.append(p)
+	_kickoff(0, true)
+
+
+## The child's player, or null.
+func human() -> SimPlayer:
+	return state.player(human_id)
+
+
+## Advances the match by `seconds` in fixed steps.
+func run_seconds(seconds: float) -> void:
+	var dt := cfg.t("fixed_dt")
+	var steps := int(round(seconds / dt))
+	for _i in steps:
+		step(dt)
+		if state.finished:
+			return
+
+
+## One fixed step of `dt` seconds.
+func step(dt: float) -> void:
+	if state.finished:
+		return
+	state.tick += 1
+	state.clock += dt
+	for p in state.players:
+		p.tick_timers(dt)
+	if not state.restart.is_empty():
+		_update_restart(dt)
+	_assign_timer -= dt
+	if _assign_timer <= 0.0:
+		_assign_timer = cfg.t("assign_interval")
+		var before: Array[String] = []
+		for p in state.players:
+			before.append(p.job)
+		for brain in brains:
+			brain.assign()
+		# A new job is acted on after the player's own reaction time.
+		for p in state.players:
+			if p.job != before[p.id]:
+				p.think_timer = minf(p.think_timer, p.reaction)
+	_think(dt)
+	for p in state.players:
+		p.steer(dt, cfg)
+	_separate()
+	_keep_in_bounds()
+	if state.in_play():
+		_tackles()
+		_carry_ball(dt)
+		state.ball.step(dt, cfg)
+		_contacts()
+		_check_possession()
+		_check_out_of_play()
+	else:
+		var spot: Vector2 = state.restart["spot"]
+		state.ball.place(spot)
+	_check_clock()
+
+
+func _think(_dt: float) -> void:
+	for p in state.players:
+		if p.is_human and controller.active:
+			_drive_human(p)
+			continue
+		if p.think_timer > 0.0:
+			continue
+		p.think_timer = cfg.t("think_interval") + p.reaction * 0.5
+		ai.think(p, brains[p.team])
+
+
+func _drive_human(p: SimPlayer) -> void:
+	var move := controller.move
+	p.target = p.pos + move * 2.0
+	p.desired_speed = move.length() * p.max_speed
+	if state.carrier_id == p.id:
+		p.dribble_dir = move.normalized() if move.length() > 0.2 else Vector2.ZERO
+	else:
+		p.dribble_dir = Vector2.ZERO
+	var point: Variant = controller.take_pass()
+	if point != null and state.carrier_id == p.id:
+		var target_point: Vector2 = point
+		var receiver: SimPlayer = null
+		for mate in state.teammates(p):
+			if receiver == null or mate.pos.distance_to(target_point) < receiver.pos.distance_to(target_point):
+				receiver = mate
+		if receiver != null and receiver.pos.distance_to(target_point) < 3.0:
+			actions.pass_to(p, receiver)
+		else:
+			actions.pass_to_point(p, target_point)
+	if controller.take_shot() and state.carrier_id == p.id:
+		actions.shoot(p, engine.shot_quality(p.pos, p.team)["aim"])
+	if controller.take_tackle():
+		var c := state.carrier()
+		if c != null and c.team != p.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range") and p.tackle_cooldown <= 0.0:
+			p.wants_tackle = true
+
+
+func _separate() -> void:
+	var min_gap := cfg.t("player_radius") * 2.0
+	for i in state.players.size():
+		for j in range(i + 1, state.players.size()):
+			var a := state.players[i]
+			var b := state.players[j]
+			var delta := b.pos - a.pos
+			var dist := delta.length()
+			if dist < min_gap:
+				var push := (delta / dist if dist > 0.001 else Vector2(1, 0)) * (min_gap - dist) * 0.5
+				a.pos -= push
+				b.pos += push
+
+
+func _keep_in_bounds() -> void:
+	var margin := cfg.t("bounds_margin")
+	for p in state.players:
+		p.pos.x = clampf(p.pos.x, -cfg.half_length - margin, cfg.half_length + margin)
+		p.pos.y = clampf(p.pos.y, -cfg.half_width - margin, cfg.half_width + margin)
+
+
+func _tackles() -> void:
+	var c := state.carrier()
+	if c == null:
+		return
+	for p in state.players:
+		if p.wants_tackle and p.team != c.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range"):
+			actions.tackle(p, c)
+			return
+
+
+## The carrier runs with the ball: close control when slow, small pushes ahead
+## when running (the ball rolls free between touches and can be stolen).
+func _carry_ball(dt: float) -> void:
+	var c := state.carrier()
+	if c == null:
+		return
+	var ball := state.ball
+	var dist := c.pos.distance_to(ball.pos)
+	if dist > cfg.t("touch_reach") + 0.4:
+		return
+	var dir := c.dribble_dir
+	if dir.length() < 0.1 or c.vel.length() < cfg.t("close_control_speed"):
+		var hold := c.pos + c.facing * cfg.t("hold_distance")
+		ball.pos = ball.pos.move_toward(hold, 3.0 * dt)
+		ball.vel = c.vel
+		ball.height = 0.0
+		ball.vz = 0.0
+		return
+	var ahead := (ball.pos - c.pos).dot(dir)
+	if dist < cfg.t("touch_reach") and c.kick_cooldown <= 0.0 and (ahead < 0.45 or ball.speed() < c.vel.length()):
+		actions.dribble_touch(c, dir)
+
+
+func _contacts() -> void:
+	var ball := state.ball
+	# A ball under the carrier's control can only be won by a tackle.
+	var c := state.carrier()
+	if c != null and c.pos.distance_to(ball.pos) < cfg.t("touch_reach"):
+		return
+	var best: SimPlayer = null
+	var best_dist := INF
+	for p in state.players:
+		if p.id == state.carrier_id or p.kick_cooldown > 0.0 or p.stun > 0.0:
+			continue
+		var reach := cfg.t("control_radius")
+		var max_height := 1.0
+		var hands := p.is_keeper and cfg.flag("keeper_hands_in_area") and state.in_own_area(p.team, p.pos)
+		if hands:
+			reach = cfg.t("keeper_reach")
+			max_height = cfg.t("keeper_high_reach")
+		var dist := p.pos.distance_to(ball.pos)
+		if dist <= reach and ball.height <= max_height and dist < best_dist:
+			best = p
+			best_dist = dist
+	if best == null:
+		return
+	var relative := (ball.vel - best.vel).length()
+	var hands := best.is_keeper and cfg.flag("keeper_hands_in_area") and state.in_own_area(best.team, best.pos)
+	var shot_on: bool = not state.pending_shot.is_empty() and state.pending_shot["team"] != best.team
+	var chance: float
+	if hands:
+		chance = clampf(cfg.t("save_base") - maxf(0.0, relative - 8.0) * cfg.t("save_speed_penalty") + best.skill * 0.15, 0.1, 0.98)
+	else:
+		var hard := maxf(0.0, relative - cfg.t("control_easy_speed")) / cfg.t("control_hard_range")
+		chance = clampf(1.0 - hard * (1.25 - best.skill), 0.05, 1.0)
+		if ball.height > 0.5:
+			chance *= 0.7
+	if state.rng.randf() < chance:
+		_take_control(best, hands and shot_on)
+	else:
+		# Miscontrol or parried shot: the ball bounces off, weaker and deflected.
+		var out := ball.vel * 0.35
+		if out.length() < 0.5:
+			out = (ball.pos - best.pos).normalized() * 1.5
+		ball.vel = out.rotated(state.rng.randf_range(-1.1, 1.1)) + best.vel * 0.4
+		ball.vz = maxf(ball.vz * 0.3, 0.0)
+		best.kick_cooldown = cfg.t("kick_cooldown")
+		state.last_touch_team = best.team
+		state.last_touch_id = best.id
+		if hands and shot_on:
+			best.set_action("dive", state.clock)
+			state.log_event("save", best.team, best.id, {"parried": true})
+			state.pending_shot = {}
+		else:
+			best.set_action("miscontrol", state.clock)
+			state.log_event("miscontrol", best.team, best.id)
+
+
+func _take_control(p: SimPlayer, saved_shot: bool) -> void:
+	var ball := state.ball
+	var previous_owner := state.possession_team
+	ball.vel = p.vel
+	ball.vz = 0.0
+	ball.height = 0.0
+	ball.spin = 0.0
+	state.carrier_id = p.id
+	state.last_touch_team = p.team
+	state.last_touch_id = p.id
+	state.possession_team = p.team
+	p.hold_timer = 0.0
+	p.think_timer = minf(p.think_timer, p.reaction)
+	p.job = "carry"
+	if saved_shot:
+		p.set_action("save", state.clock)
+		state.log_event("save", p.team, p.id, {"parried": false})
+	else:
+		p.set_action("control", state.clock)
+		state.log_event("control", p.team, p.id)
+	if not state.pending_pass.is_empty():
+		var pass_team: int = state.pending_pass["team"]
+		if pass_team == p.team:
+			state.log_event("pass_complete", p.team, int(state.pending_pass["from"]), {"to": p.id})
+		else:
+			state.log_event("interception", p.team, p.id, {"from": int(state.pending_pass["from"])})
+	elif not state.pending_shot.is_empty() and state.pending_shot["team"] != p.team and not saved_shot:
+		state.log_event("block", p.team, p.id)
+	elif previous_owner != p.team:
+		state.log_event("recovery", p.team, p.id)
+	if previous_owner != p.team:
+		state.log_event("possession_change", p.team, p.id)
+	state.pending_pass = {}
+	state.pending_shot = {}
+
+
+func _check_possession() -> void:
+	var c := state.carrier()
+	if c != null and c.pos.distance_to(state.ball.pos) > cfg.t("possession_radius"):
+		state.carrier_id = -1
+
+
+func _check_out_of_play() -> void:
+	var ball := state.ball
+	var pos := ball.pos
+	if absf(pos.x) > cfg.half_length + 0.11:
+		var side := signf(pos.x)
+		var defending := 0 if side < 0.0 else 1
+		var attacking := 1 - defending
+		if absf(pos.y) < cfg.goal_width * 0.5 and ball.height < cfg.goal_height:
+			_goal(attacking)
+			return
+		if not state.pending_shot.is_empty():
+			state.log_event("shot_missed", int(state.pending_shot["team"]), int(state.pending_shot["from"]))
+		if state.last_touch_team == defending:
+			var corner := Vector2(side * cfg.half_length, signf(pos.y) * cfg.half_width)
+			_start_restart("corner", attacking, corner)
+		else:
+			var spot := Vector2(side * (cfg.half_length - 2.0), 0.0)
+			_start_restart("goal_kick", defending, spot)
+	elif absf(pos.y) > cfg.half_width + 0.11:
+		var team := 1 - state.last_touch_team if state.last_touch_team >= 0 else 0
+		var spot := Vector2(clampf(pos.x, -cfg.half_length + 0.5, cfg.half_length - 0.5), signf(pos.y) * cfg.half_width)
+		_start_restart("kick_in", team, spot)
+
+
+func _goal(team: int) -> void:
+	state.score[team] += 1
+	var scorer := int(state.pending_shot.get("from", state.last_touch_id))
+	state.log_event("goal", team, scorer, {"score": "%d-%d" % [state.score[0], state.score[1]]})
+	state.pending_shot = {}
+	state.pending_pass = {}
+	_kickoff(1 - team, false)
+
+
+func _start_restart(kind: String, team: int, spot: Vector2) -> void:
+	if not state.pending_pass.is_empty():
+		state.log_event("pass_out", int(state.pending_pass["team"]), int(state.pending_pass["from"]))
+	state.pending_pass = {}
+	state.pending_shot = {}
+	state.carrier_id = -1
+	state.ball.place(spot)
+	var taker: SimPlayer = null
+	if kind == "goal_kick":
+		taker = state.keeper(team)
+	else:
+		for p in state.outfield(team):
+			if taker == null or p.pos.distance_to(spot) < taker.pos.distance_to(spot):
+				taker = p
+	var delay := cfg.t("kickoff_delay") if kind == "kickoff" else cfg.t("restart_delay")
+	state.restart = {"kind": kind, "team": team, "spot": spot, "timer": delay, "taker": taker.id}
+	state.possession_team = team
+	state.log_event("restart", team, taker.id, {"kind": kind})
+	_assign_timer = 0.0
+
+
+func _update_restart(dt: float) -> void:
+	var r := state.restart
+	r["timer"] = float(r["timer"]) - dt
+	var spot: Vector2 = r["spot"]
+	var team: int = r["team"]
+	# Opponents step back to the minimum distance.
+	var min_gap := cfg.rule("restart_min_distance")
+	for p in state.players:
+		if p.team != team and p.target.distance_to(spot) < min_gap:
+			p.target = spot + (p.target - spot).normalized() * min_gap if p.target != spot else spot + Vector2(-state.attack_sign(team) * min_gap, 0.0)
+	var taker := state.player(r["taker"])
+	if float(r["timer"]) <= 0.0 and taker.pos.distance_to(spot) < 0.9:
+		var kind: String = r["kind"]
+		state.restart = {}
+		state.carrier_id = taker.id
+		state.possession_team = team
+		state.last_touch_team = team
+		state.last_touch_id = taker.id
+		taker.job = "carry"
+		taker.hold_timer = cfg.t("keeper_hold_time")
+		taker.think_timer = 0.0
+		taker.must_pass = kind == "goal_kick" or kind == "corner" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
+		state.ball.place(spot)
+
+
+func _kickoff(team: int, teleport: bool) -> void:
+	for p in state.players:
+		var anchor := engine.anchor(p, "kickoff")
+		if teleport:
+			p.pos = anchor
+			p.vel = Vector2.ZERO
+			p.facing = Vector2(state.attack_sign(p.team), 0.0)
+		p.target = anchor
+	_start_restart("kickoff", team, Vector2.ZERO)
+	var taker := state.player(state.restart["taker"])
+	for p in state.outfield(team):
+		if p.role == "FWD":
+			taker = p
+	state.restart["taker"] = taker.id
+	if teleport:
+		taker.pos = Vector2(-state.attack_sign(team) * 0.5, 0.0)
+
+
+func _check_clock() -> void:
+	var half_seconds := cfg.rule("half_seconds")
+	if state.clock < half_seconds * state.half:
+		return
+	if state.half < int(cfg.rule("halves")):
+		state.half += 1
+		state.log_event("half_time", -1, -1, {"score": "%d-%d" % [state.score[0], state.score[1]]})
+		_kickoff(1, true)
+	else:
+		state.finished = true
+		state.log_event("full_time", -1, -1, {"score": "%d-%d" % [state.score[0], state.score[1]]})

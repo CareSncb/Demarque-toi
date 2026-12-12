@@ -1,0 +1,24 @@
+# Godot: keep only the class registry from .godot/ (class_name lookups on a fresh clone)
+**/.godot/*
+!**/.godot/global_script_class_cache.cfg
+*.translation
+
+# Builds
+build/
+builds/
+*.ipa
+*.apk
+*.exe
+
+# Local tools and capture output
+.scratch/
+production/session-state/
+production/session-logs/
+tools/out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/settings.json
+.idea/

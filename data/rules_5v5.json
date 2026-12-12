@@ -1,0 +1,42 @@
+{
+  "format": "5v5",
+  "source_note": "Valeurs par défaut du foot à 5 jeunes (U8-U9). À vérifier avec le règlement du club : ce fichier est la seule source de ces règles.",
+  "pitch_length": 35.0,
+  "pitch_width": 25.0,
+  "goal_width": 3.0,
+  "goal_height": 2.0,
+  "area_depth": 6.0,
+  "area_width": 12.0,
+  "half_seconds": 600.0,
+  "halves": 2,
+  "offside": false,
+  "standing_tackles": true,
+  "slide_tackles": false,
+  "restart_min_distance": 3.0,
+  "kick_in_dribble_allowed": true,
+  "keeper_hands_in_area": true,
+  "roles": ["GK", "DEF", "LEFT", "RIGHT", "FWD"],
+  "formation": {
+    "attack": {
+      "GK": [0.02, 0.0],
+      "DEF": [0.26, 0.0],
+      "LEFT": [0.5, -0.72],
+      "RIGHT": [0.5, 0.72],
+      "FWD": [0.76, 0.0]
+    },
+    "defend": {
+      "GK": [0.02, 0.0],
+      "DEF": [0.15, 0.0],
+      "LEFT": [0.3, -0.5],
+      "RIGHT": [0.3, 0.5],
+      "FWD": [0.48, 0.0]
+    },
+    "kickoff": {
+      "GK": [0.02, 0.0],
+      "DEF": [0.18, 0.0],
+      "LEFT": [0.34, -0.55],
+      "RIGHT": [0.34, 0.55],
+      "FWD": [0.47, 0.0]
+    }
+  }
+}

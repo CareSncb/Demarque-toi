@@ -1,0 +1,58 @@
+class_name PlayerController
+extends RefCounted
+## The child's intentions, independent of the input device (touch, keyboard).
+## While `active` is false the player runs on autopilot (same AI as the others).
+
+## Direction and strength 0..1 of the run.
+var move := Vector2.ZERO
+## True while the child is steering; false = autopilot.
+var active := false
+var _pass_point: Variant = null
+var _shoot := false
+var _tackle := false
+
+
+## Sets the run direction (length 0..1). A non-zero move turns autopilot off.
+func set_move(direction: Vector2) -> void:
+	move = direction.limit_length(1.0)
+	if move.length() > 0.05:
+		active = true
+
+
+## Asks for a pass toward `point` (the nearest teammate to it receives).
+func request_pass(point: Vector2) -> void:
+	_pass_point = point
+	active = true
+
+
+## Asks for a shot.
+func request_shot() -> void:
+	_shoot = true
+	active = true
+
+
+## Asks for a standing tackle.
+func request_tackle() -> void:
+	_tackle = true
+	active = true
+
+
+## Returns and clears the pending pass point (null if none).
+func take_pass() -> Variant:
+	var point: Variant = _pass_point
+	_pass_point = null
+	return point
+
+
+## Returns and clears the pending shot request.
+func take_shot() -> bool:
+	var wanted := _shoot
+	_shoot = false
+	return wanted
+
+
+## Returns and clears the pending tackle request.
+func take_tackle() -> bool:
+	var wanted := _tackle
+	_tackle = false
+	return wanted

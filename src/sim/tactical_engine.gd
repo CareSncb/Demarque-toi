@@ -1,0 +1,255 @@
+class_name TacticalEngine
+extends RefCounted
+## Reads the pitch like a coach. Independent of graphics: pure functions of the
+## match state. Used by the AI to move and decide, and later by PositionAnalyzer
+## to compute where the child should stand.
+##
+## Core idea, a simplified "pitch control": who can reach a point first.
+##   time_to_reach(p, x) = reaction + |x - (p.pos + p.vel * reaction)| / max_speed
+##   control(x, team)    = sigmoid((t_opponents - t_team) / control_softness)
+
+var state: MatchState
+var cfg: SimConfig
+
+## Ball path cached for the current tick (see ball_path()).
+var _path_tick := -1
+var _path: Array[Vector3] = []
+const PATH_SAMPLE := 0.1
+
+
+func _init(match_state: MatchState) -> void:
+	state = match_state
+	cfg = match_state.cfg
+
+
+static func sigmoid(x: float) -> float:
+	return 1.0 / (1.0 + exp(-x))
+
+
+## Seconds `p` needs to reach `point`, counting his reaction and current momentum.
+func time_to_reach(p: SimPlayer, point: Vector2) -> float:
+	var start := p.pos + p.vel * p.reaction
+	return p.reaction + start.distance_to(point) / maxf(p.max_speed, 0.1) + p.stun
+
+
+## Fastest arrival time of `team` at `point` (skipping `exclude_id`).
+func team_time(team: int, point: Vector2, exclude_id: int = -1) -> float:
+	var best := INF
+	for p in state.players:
+		if p.team == team and p.id != exclude_id:
+			best = minf(best, time_to_reach(p, point))
+	return best
+
+
+## Probability 0..1 that `team` wins a ball sent to `point`.
+func control(point: Vector2, team: int) -> float:
+	var ours := team_time(team, point)
+	var theirs := team_time(1 - team, point)
+	return sigmoid((theirs - ours) / cfg.t("control_softness"))
+
+
+## How free `p` would be at `point`: opponents' arrival time against his own.
+func free_at(p: SimPlayer, point: Vector2) -> float:
+	var mine := time_to_reach(p, point)
+	var theirs := team_time(1 - p.team, point)
+	return sigmoid((theirs - mine) / cfg.t("control_softness"))
+
+
+## Pressure on `p`: 1 when an opponent is touching him, 0 beyond 5 m.
+func pressure_on(p: SimPlayer) -> float:
+	var nearest := INF
+	for o in state.players:
+		if o.team != p.team:
+			nearest = minf(nearest, o.pos.distance_to(p.pos))
+	return clampf((5.0 - nearest) / 4.2, 0.0, 1.0)
+
+
+## Probability 0..1 that a ground ball from `from` to `to` at `speed` gets through.
+## For each opponent: compare when the ball passes his closest point on the line
+## with when he can get there (minus his reach).
+func lane_safety(from: Vector2, to: Vector2, team: int, speed: float, skip_keeper: bool = false) -> float:
+	var seg := to - from
+	var length := seg.length()
+	if length < 0.1:
+		return 1.0
+	var dir := seg / length
+	var safety := 1.0
+	for o in state.players:
+		if o.team == team or (skip_keeper and o.is_keeper):
+			continue
+		var along := clampf((o.pos - from).dot(dir), 0.0, length)
+		var closest := from + dir * along
+		var t_ball := along / maxf(speed, 0.1)
+		var gap := maxf(0.0, o.pos.distance_to(closest) - cfg.t("intercept_reach"))
+		# A ball played straight at a player needs no reaction to be stopped.
+		var react := o.reaction * clampf(gap, 0.0, 1.0)
+		var t_opp := react + gap / maxf(o.max_speed, 0.1) + o.stun
+		var risk := sigmoid((t_ball - t_opp) / cfg.t("lane_softness"))
+		safety *= 1.0 - risk * 0.95
+	return safety
+
+
+## Danger of having the ball at `point` for `team`: 0 far away, 1 at the goal mouth.
+func threat(point: Vector2, team: int) -> float:
+	var goal := state.opp_goal(team)
+	var dist := point.distance_to(goal)
+	var near := clampf(1.0 - dist / (cfg.length * 0.85), 0.0, 1.0)
+	var central := 1.0 - clampf(absf(point.y) / cfg.half_width, 0.0, 1.0) * 0.35
+	return pow(near, 1.4) * central
+
+
+## Speed of a pass over `distance` metres.
+func pass_speed_for(distance: float) -> float:
+	return clampf(cfg.t("pass_speed_base") + distance * cfg.t("pass_speed_per_m"), cfg.t("pass_speed_min"), cfg.t("pass_speed_max"))
+
+
+## Quality 0..1 of a shot from `point` by `team`: goal angle, distance,
+## defenders in the way and how much of the goal the keeper leaves.
+## Returns {quality, aim}.
+func shot_quality(point: Vector2, team: int) -> Dictionary:
+	var goal := state.opp_goal(team)
+	var half_goal := cfg.goal_width * 0.5
+	var post_a := goal + Vector2(0.0, -half_goal)
+	var post_b := goal + Vector2(0.0, half_goal)
+	var angle := absf((post_a - point).angle_to(post_b - point))
+	var angle_score := clampf(angle / 0.6, 0.0, 1.0)
+	var dist := point.distance_to(goal)
+	var dist_score := clampf(1.0 - dist / cfg.t("shot_range"), 0.0, 1.0)
+	var keeper := state.keeper(1 - team)
+	var aim := goal
+	var keeper_score := 1.0
+	if keeper != null:
+		var inset := half_goal - 0.35
+		var left := goal + Vector2(0.0, -inset)
+		var right := goal + Vector2(0.0, inset)
+		aim = left if absf(keeper.pos.y - left.y) > absf(keeper.pos.y - right.y) else right
+		keeper_score = clampf(absf(keeper.pos.y - aim.y) / cfg.goal_width + 0.15, 0.15, 1.0)
+		if absf(keeper.pos.x - goal.x) > 4.0:
+			keeper_score = 1.0
+	var block := lane_safety(point, aim, team, cfg.t("shot_speed"), true)
+	return {"quality": angle_score * dist_score * block * keeper_score, "aim": aim}
+
+
+## Ball path for this tick, cached (Vector3(x, y, height) every PATH_SAMPLE s).
+func ball_path() -> Array[Vector3]:
+	if _path_tick != state.tick:
+		_path = state.ball.predict_path(cfg, cfg.t("intercept_horizon"), PATH_SAMPLE)
+		_path_tick = state.tick
+	return _path
+
+
+## Earliest point where `p` can meet the moving ball: {point, time}.
+func intercept(p: SimPlayer) -> Dictionary:
+	var ball := state.ball
+	if ball.speed() < 0.3 and not ball.is_airborne():
+		return {"point": ball.pos, "time": time_to_reach(p, ball.pos)}
+	var path := ball_path()
+	for i in path.size():
+		var sample := path[i]
+		if sample.z > 1.6:
+			continue
+		var point := Vector2(sample.x, sample.y)
+		var at := (i + 1) * PATH_SAMPLE
+		if time_to_reach(p, point) <= at:
+			return {"point": clamp_to_pitch(point, -0.3), "time": at}
+	var last := path[path.size() - 1]
+	var end := clamp_to_pitch(Vector2(last.x, last.y), -0.3)
+	return {"point": end, "time": maxf(time_to_reach(p, end), path.size() * PATH_SAMPLE)}
+
+
+## Formation anchor of `p` for a phase ("attack", "defend", "kickoff"), shifted
+## with the ball so the block slides together.
+func anchor(p: SimPlayer, phase: String) -> Vector2:
+	var slot := cfg.formation_slot(phase, p.role)
+	var sign := state.attack_sign(p.team)
+	var x_from_own := slot.x * cfg.length
+	var y := slot.y * cfg.half_width
+	if phase != "kickoff" and not p.is_keeper:
+		var ball_progress := state.progress_of(p.team, state.ball.pos)
+		x_from_own += (ball_progress - 0.5) * cfg.length * cfg.t("shape_shift_x")
+		y += state.ball.pos.y * cfg.t("shape_shift_y")
+	x_from_own = clampf(x_from_own, 2.0, cfg.length - 2.0)
+	if phase == "kickoff":
+		x_from_own = minf(x_from_own, cfg.half_length - 1.0)
+	var point := Vector2(-cfg.half_length * sign + x_from_own * sign, y)
+	return clamp_to_pitch(point, 1.0)
+
+
+## `point` kept inside the pitch with a margin.
+func clamp_to_pitch(point: Vector2, margin: float) -> Vector2:
+	return Vector2(
+		clampf(point.x, -cfg.half_length + margin, cfg.half_length - margin),
+		clampf(point.y, -cfg.half_width + margin, cfg.half_width - margin))
+
+
+## How good `point` is for `p` to offer a pass to the ball at `ball_from`.
+## Returns {score, open, space, distance, progress, threat, crowd, edge, anchor}:
+## the parts are kept so a correction can say WHY a spot is good.
+func support_value(p: SimPlayer, point: Vector2, ball_from: Vector2, home: Vector2) -> Dictionary:
+	var dist := point.distance_to(ball_from)
+	var open := lane_safety(ball_from, point, p.team, pass_speed_for(dist))
+	var space := free_at(p, point)
+	var dist_score := exp(-pow((dist - cfg.t("support_ideal_distance")) / cfg.t("support_distance_width"), 2.0))
+	if dist < 3.0:
+		dist_score *= dist / 3.0
+	var sign := state.attack_sign(p.team)
+	var progress := clampf((point.x - ball_from.x) * sign / 10.0, -1.0, 1.0)
+	var danger := threat(point, p.team)
+	var crowd := 0.0
+	var spacing := cfg.t("spacing_min")
+	for mate in state.team_players(p.team):
+		if mate.id == p.id or mate.is_keeper:
+			continue
+		var gap := mate.pos.distance_to(point)
+		if gap < spacing:
+			crowd += (spacing - gap) / spacing
+	var edge_gap := minf(cfg.half_width - absf(point.y), cfg.half_length - absf(point.x))
+	var edge := clampf((1.5 - edge_gap) / 1.5, 0.0, 1.0)
+	var away := maxf(0.0, point.distance_to(home) - cfg.t("anchor_free_radius"))
+	var score := cfg.t("w_open") * open + cfg.t("w_space") * space + cfg.t("w_distance") * dist_score \
+		+ cfg.t("w_progress") * progress + cfg.t("w_threat") * danger - cfg.t("w_crowd") * crowd \
+		- cfg.t("w_edge") * edge - cfg.t("w_anchor") * away
+	return {"score": score, "open": open, "space": space, "distance": dist_score,
+		"progress": progress, "threat": danger, "crowd": crowd, "edge": edge, "anchor": away}
+
+
+## Best spot near `home` for `p` to support the ball at `ball_from`.
+## `current` gets a small bonus so players do not twitch between equal spots.
+## Returns {point, score, parts}.
+func best_support_point(p: SimPlayer, ball_from: Vector2, home: Vector2, current: Vector2) -> Dictionary:
+	var radius := cfg.t("support_search_radius")
+	var step := cfg.t("support_grid_step")
+	var best_point := clamp_to_pitch(current, 0.8)
+	var best_parts := support_value(p, best_point, ball_from, home)
+	var best_score: float = best_parts["score"] + cfg.t("hysteresis")
+	var steps := int(radius / step)
+	for ix in range(-steps, steps + 1):
+		for iy in range(-steps, steps + 1):
+			var offset := Vector2(ix * step, iy * step)
+			if offset.length() > radius:
+				continue
+			var point := clamp_to_pitch(home + offset, 0.8)
+			var parts := support_value(p, point, ball_from, home)
+			if parts["score"] > best_score:
+				best_score = parts["score"]
+				best_point = point
+				best_parts = parts
+	return {"point": best_point, "score": best_score, "parts": best_parts}
+
+
+## Depth-run target for `p` behind the opposing back line, or {} when there is
+## no line to run behind. Returns {point, score}.
+func run_point(p: SimPlayer, ball_from: Vector2) -> Dictionary:
+	var sign := state.attack_sign(p.team)
+	# Deepest opposing field player toward their own goal = their last line.
+	var deepest := -INF
+	for o in state.outfield(1 - p.team):
+		deepest = maxf(deepest, o.pos.x * sign)
+	if deepest == -INF:
+		return {}
+	var depth := minf(deepest + cfg.t("run_depth"), cfg.half_length - 2.0)
+	if depth <= p.pos.x * sign + 1.0:
+		return {}
+	var point := clamp_to_pitch(Vector2(depth * sign, p.pos.y * 0.7), 1.0)
+	var parts := support_value(p, point, ball_from, point)
+	return {"point": point, "score": parts["score"]}

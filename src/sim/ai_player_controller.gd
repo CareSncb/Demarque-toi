@@ -1,0 +1,220 @@
+class_name AIPlayerController
+extends RefCounted
+## Turns a player's job into a target, a speed and, for the carrier, a choice
+## (pass, dribble, shoot, keep the ball). Every option is scored with the
+## TacticalEngine; a small skill-dependent error makes young players imperfect
+## without ever moving at random.
+
+var state: MatchState
+var cfg: SimConfig
+var engine: TacticalEngine
+var actions: BallActions
+## Last on-ball choice per player id, for debugging and the analyzers:
+## {kind, value, options}.
+var last_choice: Dictionary = {}
+
+
+func _init(match_state: MatchState, tactical: TacticalEngine, ball_actions: BallActions) -> void:
+	state = match_state
+	cfg = match_state.cfg
+	engine = tactical
+	actions = ball_actions
+
+
+## Decides the player's target/speed for his current job.
+func think(p: SimPlayer, brain: TeamBrain) -> void:
+	p.wants_tackle = false
+	if p.job != "carry":
+		p.dribble_dir = Vector2.ZERO
+	match p.job:
+		"carry":
+			_carry(p)
+		"support":
+			var from := state.ball.pos
+			var c := state.carrier()
+			if c != null:
+				from = c.pos
+			var home := engine.anchor(p, "attack")
+			var best := engine.best_support_point(p, from, home, p.target)
+			_go(p, best["point"], false)
+		"run":
+			var run := engine.run_point(p, state.ball.pos)
+			_go(p, run.get("point", engine.anchor(p, "attack")), true)
+		"press":
+			_press(p)
+		"cover":
+			var c2 := state.carrier()
+			if c2 != null:
+				var goal := state.own_goal(p.team)
+				var spot := c2.pos + (goal - c2.pos).normalized() * cfg.t("cover_distance")
+				_go(p, engine.clamp_to_pitch(spot, 0.5), false)
+		"mark":
+			_mark(p)
+		"chase", "receive":
+			_go(p, engine.intercept(p)["point"], true)
+		"keeper":
+			_keeper(p)
+		"take":
+			_take(p)
+		_:
+			_go(p, engine.anchor(p, brain.shape_phase()), false)
+
+
+## Runs to `point`: sprint when asked or far, jog when close.
+func _go(p: SimPlayer, point: Vector2, sprint: bool) -> void:
+	p.target = point
+	var dist := p.pos.distance_to(point)
+	if sprint or dist > 6.0:
+		p.desired_speed = p.max_speed
+	elif dist > 2.0:
+		p.desired_speed = p.max_speed * 0.75
+	else:
+		p.desired_speed = p.max_speed * 0.5
+
+
+func _press(p: SimPlayer) -> void:
+	var c := state.carrier()
+	if c == null:
+		return
+	var goal := state.own_goal(p.team)
+	var spot := c.pos + (goal - c.pos).normalized() * cfg.t("press_distance")
+	_go(p, spot, true)
+	var close := p.pos.distance_to(c.pos) < cfg.t("press_distance") + 1.0
+	if close and p.tackle_cooldown <= 0.0 and p.stun <= 0.0 and cfg.flag("standing_tackles"):
+		# Step in when the ball is away from the carrier's body, or the carrier
+		# turns his back to our goal (he cannot protect it); otherwise jockey.
+		# Less skilled children dive in more often.
+		var ball_off := state.ball.pos.distance_to(c.pos) > cfg.t("hold_distance") + 0.15
+		var facing_away := c.facing.dot((goal - c.pos).normalized()) < -0.2
+		var eager := state.rng.randf() < 0.25 + (1.0 - p.skill) * 0.35
+		if ball_off or facing_away or eager:
+			p.wants_tackle = true
+			_go(p, state.ball.pos, true)
+
+
+func _mark(p: SimPlayer) -> void:
+	var o := state.player(p.mark_id)
+	if o == null:
+		_go(p, engine.anchor(p, "defend"), false)
+		return
+	var goal := state.own_goal(p.team)
+	var spot := o.pos + (goal - o.pos).normalized() * cfg.t("mark_distance")
+	# Shade toward the ball to cut the pass lane.
+	spot += (state.ball.pos - spot).normalized() * 0.6
+	var release := cfg.t("mark_release_distance")
+	var far := o.pos.distance_to(state.ball.pos)
+	if far > release:
+		spot = spot.lerp(engine.anchor(p, "defend"), clampf((far - release) / 8.0, 0.0, 0.7))
+	_go(p, engine.clamp_to_pitch(spot, 0.5), false)
+
+
+func _keeper(p: SimPlayer) -> void:
+	var goal := state.own_goal(p.team)
+	var sign := state.attack_sign(p.team)
+	var ball := state.ball
+	var incoming := ball.vel.x * -sign > 3.0
+	if incoming:
+		var time := (goal.x - ball.pos.x) / ball.vel.x if absf(ball.vel.x) > 0.01 else 99.0
+		var cross := ball.pos.y + ball.vel.y * time
+		if time > 0.0 and time < 2.5 and absf(cross) < cfg.goal_width * 0.5 + 1.0:
+			var half_goal := cfg.goal_width * 0.5
+			_go(p, Vector2(goal.x + sign * 0.4, clampf(cross, -half_goal, half_goal)), true)
+			return
+	var to_ball := ball.pos - goal
+	var depth := clampf(to_ball.length() * 0.15, 0.6, 2.5)
+	_go(p, goal + to_ball.normalized() * depth, false)
+
+
+func _take(p: SimPlayer) -> void:
+	var spot: Vector2 = state.restart.get("spot", state.ball.pos)
+	var toward := (state.opp_goal(p.team) - spot).normalized()
+	_go(p, spot - toward * 0.4, true)
+
+
+func _carry(p: SimPlayer) -> void:
+	var ball := state.ball
+	if p.pos.distance_to(ball.pos) > cfg.t("kick_reach"):
+		# Catch up with the ball, keep the dribble direction.
+		var dir := p.dribble_dir
+		_go(p, ball.pos + dir * 0.3, true)
+		return
+	if p.is_keeper:
+		p.hold_timer += cfg.t("think_interval")
+		p.target = p.pos
+		p.desired_speed = 0.0
+		if p.hold_timer < cfg.t("keeper_hold_time"):
+			return
+	decide_on_ball(p)
+
+
+## Scores every option of the carrier and applies the best one.
+func decide_on_ball(p: SimPlayer) -> void:
+	var team := p.team
+	var options: Array[Dictionary] = []
+	var here := engine.threat(p.pos, team)
+	var own_third := state.progress_of(team, p.pos) < 0.33
+	var loss := cfg.t("loss_cost") + (cfg.t("loss_cost_own_third") if own_third else 0.0)
+	var pressure := engine.pressure_on(p)
+	# Shot.
+	if not p.must_pass and p.pos.distance_to(state.opp_goal(team)) < cfg.t("shot_range"):
+		var shot := engine.shot_quality(p.pos, team)
+		options.append({"kind": "shot", "value": shot["quality"] * cfg.t("w_shot"), "aim": shot["aim"]})
+	# Passes.
+	for mate in state.teammates(p):
+		var dist := p.pos.distance_to(mate.pos)
+		if dist < 3.0 or dist > 24.0:
+			continue
+		var lead := mate.pos + mate.vel * 0.5
+		var safety := engine.lane_safety(p.pos, lead, team, engine.pass_speed_for(dist))
+		var free := engine.free_at(mate, lead)
+		var success := safety * free
+		var gain := engine.threat(lead, team) - here
+		var value := success * (cfg.t("w_pass_base") + cfg.t("w_pass_gain") * gain) - (1.0 - success) * loss
+		if mate.is_keeper:
+			value -= 0.15
+		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})
+	# Dribbles and keeping the ball.
+	if not p.must_pass:
+		var forward := Vector2(state.attack_sign(team), 0.0)
+		for degrees: float in [-70.0, -35.0, 0.0, 35.0, 70.0]:
+			var dir := forward.rotated(deg_to_rad(degrees))
+			var point := p.pos + dir * 4.0
+			if absf(point.x) > cfg.half_length - 0.5 or absf(point.y) > cfg.half_width - 0.5:
+				continue
+			var free := engine.free_at(p, point)
+			var gain := engine.threat(point, team) - here
+			var value := free * (cfg.t("w_dribble_base") + cfg.t("w_dribble_gain") * gain) - (1.0 - free) * loss
+			options.append({"kind": "dribble", "value": value, "dir": dir})
+		options.append({"kind": "hold", "value": cfg.t("w_hold") - pressure * 0.35})
+	if options.is_empty():
+		options.append({"kind": "hold", "value": 0.0})
+	var noise := cfg.t("decision_noise") * (1.2 - p.skill)
+	var best: Dictionary = options[0]
+	var best_value := -INF
+	for option in options:
+		var judged: float = option["value"] + state.rng.randfn(0.0, noise)
+		if judged > best_value:
+			best_value = judged
+			best = option
+	last_choice[p.id] = {"kind": best["kind"], "value": best["value"], "options": options.size()}
+	_apply(p, best)
+
+
+func _apply(p: SimPlayer, choice: Dictionary) -> void:
+	match String(choice["kind"]):
+		"shot":
+			actions.shoot(p, choice["aim"])
+		"pass":
+			var mate := state.player(choice["to"])
+			if mate != null:
+				actions.pass_to(p, mate)
+		"dribble":
+			p.dribble_dir = choice["dir"]
+			_go(p, p.pos + p.dribble_dir * 3.0, false)
+			p.desired_speed = p.max_speed * 0.8
+		_:
+			# Keep the ball: turn the body between ball and the nearest opponent.
+			p.dribble_dir = Vector2.ZERO
+			p.target = p.pos
+			p.desired_speed = 0.0
+			p.set_action("shield", state.clock)

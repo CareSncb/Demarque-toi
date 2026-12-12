@@ -1,0 +1,128 @@
+class_name BallActions
+extends RefCounted
+## The touches a player can make on the ball: pass, shot, dribble touch,
+## standing tackle. Shared by the AI and the child's controller so both obey
+## the same physics and the same error model.
+
+var state: MatchState
+var cfg: SimConfig
+var engine: TacticalEngine
+
+
+func _init(match_state: MatchState, tactical: TacticalEngine) -> void:
+	state = match_state
+	cfg = match_state.cfg
+	engine = tactical
+
+
+## True when `p` is close enough to strike the ball.
+func can_kick(p: SimPlayer) -> bool:
+	return p.kick_cooldown <= 0.0 and p.pos.distance_to(state.ball.pos) <= cfg.t("kick_reach") \
+		and state.ball.height < 0.6
+
+
+## Angular error of a strike: worse with low skill and with pressure.
+func _strike_error(p: SimPlayer, base: float) -> float:
+	var pressure := engine.pressure_on(p)
+	return state.rng.randfn(0.0, base * (1.5 - p.skill) * (1.0 + pressure))
+
+
+## Passes to `receiver`, leading him if he runs. Returns false if not possible.
+func pass_to(p: SimPlayer, receiver: SimPlayer) -> bool:
+	if not can_kick(p):
+		return false
+	var lead := receiver.pos
+	var speed := engine.pass_speed_for(p.pos.distance_to(lead))
+	for _i in 2:
+		var travel := p.pos.distance_to(lead) / speed
+		lead = engine.clamp_to_pitch(receiver.pos + receiver.vel * travel, 0.5)
+		speed = engine.pass_speed_for(p.pos.distance_to(lead))
+	_send(p, lead, speed, receiver.id)
+	return true
+
+
+## Passes into the space at `point` (no named receiver).
+func pass_to_point(p: SimPlayer, point: Vector2) -> bool:
+	if not can_kick(p):
+		return false
+	_send(p, point, engine.pass_speed_for(p.pos.distance_to(point)), -1)
+	return true
+
+
+func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int) -> void:
+	var dist := p.pos.distance_to(point)
+	var lift := 0.0
+	var lane := engine.lane_safety(p.pos, point, p.team, speed)
+	if dist > cfg.t("chip_distance") and lane < 0.4:
+		lift = cfg.t("chip_lift")
+		speed *= 0.85
+	var dir := (point - p.pos).normalized().rotated(_strike_error(p, cfg.t("pass_error")))
+	state.ball.kick(dir, speed, lift)
+	_after_strike(p)
+	state.pending_pass = {"from": p.id, "team": p.team, "target_id": receiver_id,
+		"time": state.clock, "point": point}
+	state.pending_shot = {}
+	p.set_action("pass", state.clock)
+	state.log_event("pass", p.team, p.id, {"to": receiver_id, "x": point.x, "y": point.y,
+		"lane": snappedf(lane, 0.01)})
+
+
+## Shoots at `aim` (a point on the goal line).
+func shoot(p: SimPlayer, aim: Vector2) -> bool:
+	if not can_kick(p):
+		return false
+	var dir := (aim - p.pos).normalized().rotated(_strike_error(p, cfg.t("shot_error")))
+	var speed := cfg.t("shot_speed") * lerpf(0.8, 1.1, p.skill)
+	var lift := state.rng.randf_range(0.0, 2.2)
+	var curl := state.rng.randf_range(-0.25, 0.25)
+	state.ball.kick(dir, speed, lift, curl)
+	_after_strike(p)
+	state.pending_shot = {"from": p.id, "team": p.team, "time": state.clock}
+	state.pending_pass = {}
+	p.set_action("shot", state.clock)
+	state.log_event("shot", p.team, p.id, {"x": p.pos.x, "y": p.pos.y})
+	return true
+
+
+## A small push ahead while running with the ball.
+func dribble_touch(p: SimPlayer, direction: Vector2) -> void:
+	var speed := maxf(p.vel.length(), 1.5) + cfg.t("touch_push")
+	state.ball.kick(direction, speed)
+	p.kick_cooldown = cfg.t("touch_cooldown")
+	p.set_action("dribble", state.clock)
+
+
+## Standing tackle on the carrier. Returns true when the ball is won.
+func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
+	defender.tackle_cooldown = cfg.t("tackle_cooldown")
+	defender.wants_tackle = false
+	var shielding := carrier.dribble_dir.length() < 0.1
+	var chance := cfg.t("tackle_base") + (1.0 - carrier.skill) * 0.3 + (defender.skill - 0.5) * 0.2
+	if shielding:
+		chance -= 0.15
+	# Coming from behind rarely works.
+	var from_front := carrier.facing.dot((defender.pos - carrier.pos).normalized())
+	if from_front < -0.3:
+		chance -= 0.2
+	if state.rng.randf() < clampf(chance, 0.05, 0.9):
+		var away := (defender.pos - carrier.pos).normalized().rotated(state.rng.randf_range(-0.9, 0.9))
+		state.ball.kick(away, state.rng.randf_range(2.5, 4.5))
+		state.carrier_id = -1
+		state.last_touch_team = defender.team
+		state.last_touch_id = defender.id
+		carrier.stun = cfg.t("tackle_stun") * 0.6
+		defender.set_action("tackle", state.clock)
+		state.log_event("tackle_won", defender.team, defender.id, {"against": carrier.id})
+		return true
+	defender.stun = cfg.t("beaten_stun")
+	defender.set_action("beaten", state.clock)
+	state.log_event("dribble_beat", carrier.team, carrier.id, {"against": defender.id})
+	return false
+
+
+func _after_strike(p: SimPlayer) -> void:
+	p.kick_cooldown = cfg.t("kick_cooldown")
+	state.carrier_id = -1
+	state.last_touch_team = p.team
+	state.last_touch_id = p.id
+	p.must_pass = false
