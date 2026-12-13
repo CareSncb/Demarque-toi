@@ -25,6 +25,9 @@ var pending_pass: Dictionary = {}
 var pending_shot: Dictionary = {}
 ## Every event: {t, type, team, player, ...}.
 var events: Array[Dictionary] = []
+## Events that happened before this state was restored from a snapshot (their
+## log is not copied): events_before + events.size() is the count so far.
+var events_before := 0
 var rng := RandomNumberGenerator.new()
 var tick := 0
 
@@ -129,5 +132,5 @@ func state_hash() -> int:
 	for p in players:
 		parts.append("%.3f,%.3f" % [p.pos.x, p.pos.y])
 	parts.append("%.3f,%.3f,%.3f" % [ball.pos.x, ball.pos.y, ball.height])
-	parts.append("%d-%d-%d" % [score[0], score[1], events.size()])
+	parts.append("%d-%d-%d" % [score[0], score[1], events_before + events.size()])
 	return ",".join(parts).hash()

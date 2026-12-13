@@ -32,6 +32,10 @@ var coach: EducationalFeedback
 var marker: CoachMarker
 var bubble: CoachBubble
 var card: CoachCard
+## Keeps the last seconds so a moment can be watched or played again.
+var recorder: ReplayRecorder
+## The situation being replayed (null during the real match).
+var replay: ReplaySession
 
 var _accumulator := 0.0
 var _last_action_time: Array[float] = []
@@ -41,6 +45,9 @@ var _banner: Label
 var _banner_until := 0.0
 var _pause_layer: Control
 var _keyboard_move := Vector2.ZERO
+var _live: MatchManager
+var _replay_label: Label
+var _skip_button: Button
 
 
 ## Chooses the child's name and role before the scene enters the tree.
@@ -54,6 +61,7 @@ func _ready() -> void:
 	manager.setup(seed, role)
 	coach = EducationalFeedback.new(manager)
 	coach.texts = func(key: String) -> String: return GameData.text(key)
+	recorder = ReplayRecorder.new(coach.cfg)
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
@@ -164,8 +172,26 @@ func _build_hud() -> void:
 	layer.add_child(pause)
 	bubble = CoachBubble.new()
 	layer.add_child(bubble)
+	_replay_label = Label.new()
+	_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_replay_label.add_theme_font_size_override("font_size", 30)
+	_replay_label.add_theme_color_override("font_color", Color("#ffd23f"))
+	_replay_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_replay_label.add_theme_constant_override("outline_size", 10)
+	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_label.visible = false
+	layer.add_child(_replay_label)
+	_skip_button = Button.new()
+	_skip_button.text = GameData.text("coach.replay_skip")
+	_skip_button.custom_minimum_size = Vector2(130, 56)
+	_skip_button.focus_mode = Control.FOCUS_NONE
+	_skip_button.add_theme_font_size_override("font_size", 22)
+	_skip_button.visible = false
+	_skip_button.pressed.connect(_end_replay)
+	layer.add_child(_skip_button)
 	card = CoachCard.new()
 	layer.add_child(card)
+	card.replay_requested.connect(start_replay)
 	_pause_layer = _build_pause_menu()
 	layer.add_child(_pause_layer)
 	coach.hint_changed.connect(marker.show_hint)
@@ -215,7 +241,76 @@ func _open_card(data: Dictionary) -> void:
 	var colors: Array[Color] = []
 	for team in GameData.teams():
 		colors.append(team.kit.get("main", Color.WHITE))
-	card.open(data, manager.cfg.length, manager.cfg.width, colors)
+	var record: Dictionary = data["record"]
+	if not record.has("clip"):
+		record["clip"] = recorder.clip_for(record)
+	card.open(data, manager.cfg.length, manager.cfg.width, colors, not (record["clip"] as Dictionary).is_empty())
+
+
+# --- Replay -------------------------------------------------------------------
+
+## Plays the card's moment again: "watch" (what happened, slowly), "solution"
+## (his player where the coach says) or "play" (the child plays it again).
+## The real match waits, untouched, and goes on afterwards.
+func start_replay(mode: String) -> void:
+	var record: Dictionary = card.data["record"]
+	var clip: Dictionary = record.get("clip", {})
+	if clip.is_empty():
+		return
+	if replay == null:
+		_live = manager
+	replay = ReplaySession.new(clip, mode, record, coach.cfg, _live.cfg)
+	manager = replay.manager
+	card.visible = false
+	get_tree().paused = false
+	marker.show_hint({})
+	if mode == "play":
+		replay.coach.texts = coach.texts
+		replay.coach.hint_changed.connect(marker.show_hint)
+		replay.coach.message.connect(bubble.show_message)
+	else:
+		replay.guide_changed.connect(marker.show_hint)
+	controls.visible = mode == "play"
+	_replay_label.text = GameData.text("coach.replay_banner_%s" % mode)
+	# What to look for: the whole sentence when watching, the short tip otherwise.
+	var code := String(record["code"])
+	if mode == "watch":
+		bubble.show_message(GameData.text("coach.issues.%s.long" % code), int(record["level"]), "explain")
+	else:
+		bubble.show_message(GameData.text("coach.issues.%s.short" % code), int(record["level"]), "prompt")
+	_replay_label.visible = true
+	_skip_button.visible = true
+	_reset_view()
+
+
+## Back from a replay to the card, then to the real match.
+func _end_replay() -> void:
+	if replay == null:
+		return
+	var result: Dictionary = replay.result() if replay.mode == "play" else {}
+	if not result.is_empty():
+		coach.note_replay(card.data["record"], result)
+	replay = null
+	manager = _live
+	marker.show_hint({})
+	controls.visible = true
+	_replay_label.visible = false
+	_skip_button.visible = false
+	_reset_view()
+	card.reopen(result)
+
+
+## The shown time jumps (into or out of a replay): start the view afresh.
+func _reset_view() -> void:
+	buffer.snapshots.clear()
+	buffer.record(manager.state)
+	_accumulator = 0.0
+	view_time = manager.state.clock - animator.view_delay
+	_events_seen = manager.state.events.size()
+	for avatar in avatars:
+		avatar.clear_actions()
+	for p in manager.state.players:
+		_last_action_time[p.id] = p.action_time
 
 
 func _quit() -> void:
@@ -226,12 +321,17 @@ func _quit() -> void:
 # --- Frame update -----------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if replay != null:
+		_process_replay(delta)
+		return
 	_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
 	_accumulator = minf(_accumulator + delta, 0.25)
 	while _accumulator >= dt:
+		recorder.before_step(manager)
 		manager.step(dt)
 		coach.step(dt)
+		recorder.attach_clips(coach.records, manager.state.clock)
 		buffer.record(manager.state)
 		_collect_actions()
 		_accumulator -= dt
@@ -240,6 +340,30 @@ func _process(delta: float) -> void:
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
 	render(delta)
+
+
+func _process_replay(delta: float) -> void:
+	if replay.mode == "play":
+		_read_keyboard()
+	var dt := manager.cfg.t("fixed_dt")
+	_accumulator = minf(_accumulator + delta * replay.speed(), 0.25)
+	while _accumulator >= dt and not replay.finished():
+		replay.step(dt)
+		buffer.record(manager.state)
+		_collect_actions()
+		_accumulator -= dt
+	if replay.finished():
+		# No more steps: let the shown time catch up with the last one.
+		_accumulator = minf(_accumulator, animator.view_delay)
+	view_time = buffer.latest_time() - animator.view_delay + _accumulator
+	render(delta * replay.speed())
+	var screen := get_viewport().get_visible_rect().size
+	_replay_label.size = Vector2(screen.x, 44)
+	_replay_label.position = Vector2(0, 40)
+	_skip_button.position = Vector2(screen.x - _skip_button.size.x - 14, 10)
+	# The end is shown on screen (view_delay behind the simulation) before leaving.
+	if replay.finished() and _accumulator >= animator.view_delay - 0.001:
+		_end_replay()
 
 
 ## Draws the state seen at view_time (public so tests and captures can call it).
@@ -342,6 +466,8 @@ func _read_keyboard() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if replay != null and replay.mode != "play":
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE: manager.controller.request_shot()

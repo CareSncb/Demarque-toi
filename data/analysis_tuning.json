@@ -4,6 +4,17 @@
   "analysis_interval": 0.2,
   "reaction_allowance": 1.0,
 
+  "_replay": "Étape 4 : ce qui est gardé pour revoir et rejouer (secondes).",
+  "replay_keep_seconds": 40.0,
+  "replay_state_interval": 0.5,
+  "replay_lead": 1.5,
+  "replay_decision_lead": 2.5,
+  "replay_max_before": 7.0,
+  "replay_tail": 2.0,
+  "replay_watch_speed": 0.45,
+  "replay_play_speed": 1.0,
+  "replay_success_quality": 0.6,
+
   "support_gap_ok": 0.3,
   "support_gap_bad": 1.0,
   "too_close_carrier": 3.0,

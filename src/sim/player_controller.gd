@@ -37,6 +37,20 @@ func request_tackle() -> void:
 	active = true
 
 
+## Everything the controller holds, to replay the same inputs later.
+func capture() -> Dictionary:
+	return {"move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
+
+
+## Puts back what capture() returned.
+func restore(data: Dictionary) -> void:
+	move = data["move"]
+	active = data["active"]
+	_pass_point = data["pass"]
+	_shoot = data["shoot"]
+	_tackle = data["tackle"]
+
+
 ## Returns and clears the pending pass point (null if none).
 func take_pass() -> Variant:
 	var point: Variant = _pass_point

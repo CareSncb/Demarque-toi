@@ -64,6 +64,14 @@ func is_busy() -> bool:
 	return _busy_until > 0.0
 
 
+## Forgets queued and playing gestures (the shown time jumps: replay).
+func clear_actions() -> void:
+	_pending.clear()
+	_busy_until = -1.0
+	_gesture_facing = Vector2.ZERO
+	rig.play_state("run", 0.05)
+
+
 ## Pending plans (tests).
 func pending_count() -> int:
 	return _pending.size()

@@ -59,6 +59,44 @@ func test_the_card_pauses_the_game_until_understood() -> void:
 	screen.free()
 
 
+func test_the_card_moment_can_be_replayed_while_the_match_waits() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "LEFT", 11)
+	tree.root.add_child(screen)
+	var dt := screen.manager.cfg.t("fixed_dt")
+	screen.manager.controller.active = true
+	for _i in int(20.0 / dt):
+		screen._process(dt)
+	var live := screen.manager
+	var clock := live.state.clock
+	var record := {"kind": "position", "code": "hidden", "level": 3, "t": clock - 5.0, "since": clock - 6.0,
+		"ideal": [0.0, 0.0], "snapshot": screen.coach.snapshot(Vector2.ZERO)}
+	screen._open_card({"record": record, "text": "Démarque-toi.", "consequence": ""})
+	assert_true(screen.card.replay_button("watch").visible, "the moment is kept: it can be watched again")
+	var before := live.state.state_hash()
+	screen.card.replay_button("watch").pressed.emit()
+	assert_true(screen.replay != null and screen.manager != live, "the replay plays in its own match")
+	assert_false(tree.paused, "the replay moves")
+	assert_false(screen.card.visible, "the card makes room for the replay")
+	for _i in 30:
+		screen._process(dt)
+	assert_true(screen.replay.manager.state.clock > float(screen.replay.t_from), "the replay advances")
+	screen._skip_button.pressed.emit()
+	assert_true(screen.replay == null and screen.manager == live, "Passer comes back to the real match")
+	assert_true(screen.card.visible, "and to the card")
+	assert_eq(screen.card.result_text(), "", "watching gives no result")
+	screen.card.replay_button("play").pressed.emit()
+	for _i in 30:
+		screen._process(dt)
+	screen._skip_button.pressed.emit()
+	assert_false(screen.card.result_text().is_empty(), "playing it again gives a result")
+	assert_eq(int(screen.coach.stats["replays"]), 1, "the replay is counted")
+	assert_eq(live.state.state_hash(), before, "the real match did not move during the replays")
+	screen.card.understood_button().pressed.emit()
+	assert_false(tree.paused, "J'ai compris goes back to the match")
+	screen.free()
+
+
 func test_home_screen_saves_the_choice() -> void:
 	var home := HomeScreen.new()
 	home.save.path = "user://test_home_profile.json"

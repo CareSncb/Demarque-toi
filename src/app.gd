@@ -6,6 +6,7 @@ extends Node
 ##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
+##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
 ## Performance: -- --screen=match --measure=<seconds> (add --disable-vsync before --)
 
 const MATCH_SCENE := preload("res://src/view/match_screen.tscn")
@@ -149,6 +150,22 @@ func _play_until_coach(match_screen: MatchScreen, wanted: String, after: float) 
 			await get_tree().process_frame
 
 
+func _play_replay(match_screen: MatchScreen, mode: String, at: float) -> void:
+	match_screen.start_replay(mode)
+	for i in 3000:
+		var session := match_screen.replay
+		if session == null:
+			print("replay over, card: ", match_screen.card.result_text())
+			return
+		if at >= 0.0 and session.manager.state.clock >= session.t_from + at:
+			print("replay ", mode, " at ", session.manager.state.clock)
+			get_tree().paused = true
+			return
+		match_screen._process(1.0 / 30.0)
+		if i % 10 == 0:
+			await get_tree().process_frame
+
+
 ## Plays `seconds` of simulated time (match), waits for the frame, saves a PNG.
 func _capture() -> void:
 	var seconds := float(_args.get("seconds", "0"))
@@ -200,6 +217,10 @@ func _capture() -> void:
 	# --still=1) until the coach shows that, then `after` seconds more.
 	if match_screen != null and _args.has("until_coach"):
 		await _play_until_coach(match_screen, String(_args["until_coach"]), float(_args.get("after", "0.4")))
+	# --replay=watch|solution|play (after --until_coach=card): replay the card's
+	# moment; --replay_at=<s> stops that far into it, otherwise at its end.
+	if match_screen != null and _args.has("replay"):
+		await _play_replay(match_screen, String(_args["replay"]), float(_args.get("replay_at", "-1")))
 	if match_screen != null and _args.has("pause"):
 		match_screen._set_paused(true)
 	for _i in 6:

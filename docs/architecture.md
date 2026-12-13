@@ -38,7 +38,9 @@ lit l'état et ne décide de rien. Avantages :
 | DecisionAnalyzer | `src/analysis/decision_analyzer.gd` | Compare le choix avec ballon aux options notées par l'IA (`score_options`) ; un risque qui passe n'est pas une erreur | 3 ✔ |
 | EducationalFeedback | `src/analysis/educational_feedback.gd` | Le coach : délai de réaction, 3 niveaux, rythme, félicitations, journal des erreurs avec positions | 3 ✔ (voix : 9) |
 | CoachMarker, CoachBubble, CoachCard, SituationDiagram | `src/view/`, `src/ui/` | Cercle et flèche au sol, message en bas, carte « Regarde bien » vue de dessus au prochain arrêt de jeu | 3 ✔ |
-| ReplayBuffer | `src/analysis/` | Instantanés 10 fois par seconde ; revoir et rejouer une situation | 4 |
+| MatchSnapshot | `src/sim/match_snapshot.gd` | Copie complète d'un instant du match et nouveau match restauré à l'identique | 4 ✔ |
+| ReplayRecorder | `src/analysis/replay_recorder.gd` | 40 dernières secondes (copie toutes les 0,5 s + gestes de l'enfant à chaque pas), clip de chaque erreur | 4 ✔ |
+| ReplaySession | `src/analysis/replay_session.gd` | Revoir (ralenti), la solution (le coach conduit le joueur), rejouer (l'enfant rejoue, avec résultat) | 4 ✔ |
 | Situations + ProgressionManager | `src/modes/` | Situations A–E générées, 5 niveaux adaptatifs, modes de jeu | 5 |
 | MatchStatistics | `src/stats/` | Statistiques et score tactique tirés du journal d'événements | 6 |
 | TrophyManager | `src/progress/` | Trophées, médailles, badges, titres, championnat | 7 |

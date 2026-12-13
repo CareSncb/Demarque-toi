@@ -41,8 +41,11 @@ var stats := {
 	"judged_seconds": 0.0, "good_seconds": 0.0, "by_situation": {},
 	"good_moves": 0, "errors": {"1": 0, "2": 0, "3": 0},
 	"decisions_good": 0, "risks_ok": 0, "cards": 0,
+	"replays": 0, "replays_fixed": 0,
 }
 var last_assessment: Dictionary = {}
+## False in a replayed situation: no correction card there.
+var cards_enabled := true
 
 var _timer := 0.0
 var _context := ""
@@ -123,6 +126,16 @@ func step(dt: float) -> void:
 				"level": int(_current["record"]["level"]), "mark_id": a["mark_id"]})
 
 
+## A situation played again from a card: esult from ReplaySession.result().
+func note_replay(record: Dictionary, result: Dictionary) -> void:
+	stats["replays"] = int(stats["replays"]) + 1
+	var fixed: bool = result["success"]
+	if fixed:
+		stats["replays_fixed"] = int(stats["replays_fixed"]) + 1
+	record["replayed"] = int(record.get("replayed", 0)) + 1
+	record["fixed_in_replay"] = bool(record.get("fixed_in_replay", false)) or fixed
+
+
 ## Positions of everyone now, plus the recommended point: kept with each finding
 ## so it can be drawn later (correction card, parent area). Plain numbers only.
 func snapshot(ideal: Vector2) -> Dictionary:
@@ -148,6 +161,8 @@ func _raise(code: String, level: int, a: Dictionary, p: SimPlayer) -> void:
 	var record := _record("position", code, level, a["ideal"], a)
 	record["zone"] = a["zone"]
 	record["mark_id"] = a["mark_id"]
+	# When the bad moment began: the replay starts a little before.
+	record["since"] = float(_current["since"])
 	_current["raised"] = true
 	_current["record"] = record
 	_repeats[code] = int(_repeats.get(code, 0)) + 1
@@ -280,12 +295,16 @@ func _check_consequences(e: Dictionary, p: SimPlayer) -> void:
 		stats["errors"][str(record["level"])] = int(stats["errors"][str(record["level"])]) - 1
 		record["level"] = 3
 		record["consequence"] = tag
+		record["consequence_t"] = state.clock
 		stats["errors"]["3"] = int(stats["errors"]["3"]) + 1
 		_cards.append({"record": record, "queued_at": state.clock})
 		return
 
 
 func _show_waiting_card() -> void:
+	if not cards_enabled:
+		_cards.clear()
+		return
 	while not _cards.is_empty():
 		var card: Dictionary = _cards.pop_front()
 		var record: Dictionary = card["record"]
