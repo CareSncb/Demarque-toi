@@ -122,10 +122,11 @@ func _read_events(state: MatchState, child: SimPlayer, playing: bool) -> void:
 func _add_heat(state: MatchState, pos: Vector2) -> void:
 	var cols := int(t("heat_cols"))
 	var rows := int(t("heat_rows"))
-	# Always drawn as the child's team attacking to the right.
-	var x := pos.x * state.attack_sign(0)
-	var cx := clampi(int((x / state.cfg.length + 0.5) * cols), 0, cols - 1)
-	var cy := clampi(int((pos.y / state.cfg.width + 0.5) * rows), 0, rows - 1)
+	# Always drawn as the child's team attacking to the right: after the
+	# change of ends the pitch is turned round, so the left side stays the left.
+	var sign := state.attack_sign(0)
+	var cx := clampi(int((pos.x * sign / state.cfg.length + 0.5) * cols), 0, cols - 1)
+	var cy := clampi(int((pos.y * sign / state.cfg.width + 0.5) * rows), 0, rows - 1)
 	heat[cy * cols + cx] += 1
 
 
@@ -209,8 +210,13 @@ func summary(coach: EducationalFeedback) -> Dictionary:
 		if String(r["code"]) in (tuning["crowd_codes"] as Array):
 			crowd_errors += 1
 		var at: Array = r.get("child", [0.0, 0.0])
+		var ideal: Array = r.get("ideal", at)
+		var snap: Dictionary = r.get("snapshot", {})
+		# sign: turn x and y by it so the child's team attacks to the right.
 		errors.append({"kind": kind, "code": r["code"], "level": int(r["level"]), "t": float(r["t"]),
-			"situation": r.get("situation", ""), "x": float(at[0]), "y": float(at[1])})
+			"situation": r.get("situation", ""), "x": float(at[0]), "y": float(at[1]),
+			"ideal": [_round(float(ideal[0])), _round(float(ideal[1]))],
+			"sign": float(snap.get("attack_sign", 1.0)), "snapshot": compact_snapshot(snap)})
 	var coach_part := {
 		"judged_seconds": float(cs["judged_seconds"]), "good_seconds": float(cs["good_seconds"]),
 		"by_situation": (cs["by_situation"] as Dictionary).duplicate(true),
@@ -241,6 +247,28 @@ func summary(coach: EducationalFeedback) -> Dictionary:
 
 
 ## The six scores out of 100 (-1 = not enough seen) from a summary's data.
+## A coach snapshot made small enough for the history (positions to 0.1 m):
+## same shape as EducationalFeedback.snapshot(), so SituationDiagram draws it.
+static func compact_snapshot(snap: Dictionary) -> Dictionary:
+	if snap.is_empty():
+		return {}
+	var players: Array = []
+	for p: Dictionary in snap.get("players", []):
+		players.append({"id": int(p["id"]), "team": int(p["team"]), "x": _round(float(p["x"])),
+			"y": _round(float(p["y"])), "human": bool(p.get("human", false)), "keeper": bool(p.get("keeper", false))})
+	var ball: Array = snap.get("ball", [0.0, 0.0])
+	var ideal: Array = snap.get("ideal", [])
+	var out := {"t": _round(float(snap.get("t", 0.0))), "ball": [_round(float(ball[0])), _round(float(ball[1]))],
+		"players": players, "attack_sign": float(snap.get("attack_sign", 1.0))}
+	if ideal.size() == 2:
+		out["ideal"] = [_round(float(ideal[0])), _round(float(ideal[1]))]
+	return out
+
+
+static func _round(value: float) -> float:
+	return snappedf(value, 0.1)
+
+
 static func tactical(s: Dictionary, tune: Dictionary) -> Dictionary:
 	var c: Dictionary = s["counts"]
 	var k: Dictionary = s["coach"]

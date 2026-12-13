@@ -32,7 +32,7 @@ lit l'état et ne décide de rien. Avantages :
 | TouchControls | `src/view/touch_controls.gd` | Joystick flottant, boutons PASSE / TIR / TACLE, toucher un copain pour lui passer | 2 ✔ |
 | MatchScreen | `src/view/match_screen.gd` | Écran du match : terrain, joueurs, anneau, score, pause | 2 ✔ |
 | HomeScreen + PositionPicker | `src/ui/` | Accueil portrait : prénom, choix du poste sur un mini-terrain | 2 ✔ |
-| SaveSystem (profil) | `src/core/save_system.gd` | Sauvegarde locale versionnée, écrite dans un fichier temporaire puis renommée | 2 ✔ (profil) / 8 (complet) |
+| SaveSystem (profil) | `src/core/save_system.gd` | Sauvegarde locale versionnée, écrite dans un fichier temporaire puis renommée | 2 ✔ (profil) / 8 ✔ (historique, trophées, championnat, code parent) |
 | SituationReader | `src/analysis/situation_reader.gd` | Nomme la situation vécue par l'enfant (A construction, B ballon perdu, C copain qui attaque, D contre-attaque, E défense, ballon libre) | 3 ✔ |
 | PositionAnalyzer | `src/analysis/position_analyzer.gd` | Place idéale = la cible qu'un coéquipier IA prendrait pour la même mission (`AIPlayerController.target_for`) ; jugement par la valeur tactique, autres choix valables acceptés | 3 ✔ |
 | DecisionAnalyzer | `src/analysis/decision_analyzer.gd` | Compare le choix avec ballon aux options notées par l'IA (`score_options`) ; un risque qui passe n'est pas une erreur | 3 ✔ |
@@ -46,7 +46,7 @@ lit l'état et ne décide de rien. Avantages :
 | ExerciseSession, ExercisePanel, MomentStore | `src/modes/`, `src/ui/`, `src/core/` | Modes Apprendre, S'entraîner, Défis, Mes erreurs (erreurs gardées sur le téléphone) ; panneaux objectif, étoiles, fin | 5 ✔ (Championnat : 7 ✔) |
 | MatchStatistics, MatchHistory | `src/stats/` | Statistiques et score tactique tirés du journal d'événements (seulement quand l'enfant joue), historique des 100 derniers matchs ; écrans fin de match et « Mes progrès » | 6 ✔ |
 | TrophyManager, Championship | `src/modes/`, `src/ui/` | Trophées, médailles, badges, titres tirés des vrais résultats ; vitrine ; 3 coupes de 6 équipes dont les autres matchs sont simulés IA contre IA, classement, titres | 7 ✔ |
-| ParentDashboard + SaveSystem | `src/parent/` | PIN modifiable, cartes, erreurs à revoir, bilan, sauvegarde locale versionnée | 8 |
+| ParentGate, ParentReport, ParentScreen | `src/parent/`, `src/ui/` | PIN modifiable (empreinte salée, blocage après 5 essais), bilan automatique, points forts/faibles, situations, réactions, semaines, carte de chaleur et des erreurs, chaque erreur avec la position de tous et son replay 3D | 8 ✔ |
 | Audio | `src/audio/` | Ambiance, ballon, sifflet, voix des corrections | 9 |
 
 ## Le calcul central : qui arrive le premier

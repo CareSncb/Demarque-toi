@@ -2,7 +2,9 @@ extends Node
 ## Root of the game: shows the portrait screens (home, "Mes progrès", "Ma vitrine",
 ## the championship), switches to landscape for
 ## the match, and back. Capture mode for QA evidence:
-##   -- --screen=home|progress|showcase|championship|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
+##   -- --screen=home|progress|showcase|championship|pin|parent|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
+##   [--tab=report|maps|errors|matches|code --open=<n> --scroll=<px>] (parent, no PIN asked: that tab;
+##      open its n-th error or match; --replay3d=1: its 3D replay) ; [--pin_try=<code> --tries=<n>] (pin: type it n times)
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
@@ -38,6 +40,16 @@ func _ready() -> void:
 		_show_progress()
 	elif String(_args.get("screen", "home")) == "showcase":
 		_show_showcase()
+	elif String(_args.get("screen", "home")) == "pin":
+		_show_pin()
+	elif String(_args.get("screen", "home")) == "parent":
+		_show_parent(String(_args.get("tab", "report")))
+		var parent := _screen as ParentScreen
+		if _args.has("open") and int(_args["open"]) < parent.list_buttons.size():
+			parent.list_buttons[int(_args["open"])].pressed.emit()
+			# --replay3d=1: then press "Revoir en 3D".
+			if _args.has("replay3d") and parent.replay_button != null:
+				parent.replay_button.pressed.emit()
 	elif String(_args.get("screen", "home")) == "championship":
 		_show_championship(String(_args.get("cup", "")))
 	elif String(_args.get("screen", "home")) == "match":
@@ -69,6 +81,7 @@ func _show_home() -> void:
 	home.mode_requested.connect(_start_mode)
 	home.progress_requested.connect(_show_progress)
 	home.showcase_requested.connect(_show_showcase)
+	home.parent_requested.connect(_show_pin)
 	home.championship_requested.connect(func(first_name: String, role: String) -> void:
 		_child_name = first_name
 		_child_role = role
@@ -94,6 +107,38 @@ func _show_showcase() -> void:
 	add_child(showcase)
 	showcase.back_pressed.connect(_show_home)
 	_screen = showcase
+
+
+## The PIN in front of the parent area.
+func _show_pin() -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	var pin := PinScreen.new()
+	add_child(pin)
+	pin.back_pressed.connect(_show_home)
+	pin.unlocked.connect(_show_parent.bind("report"))
+	_screen = pin
+
+
+## The parent / coach area (only after the PIN, or back from one of its replays).
+func _show_parent(tab: String) -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	var parent := ParentScreen.new()
+	add_child(parent)
+	parent.show_tab(tab)
+	parent.back_pressed.connect(_show_home)
+	parent.moment_requested.connect(_replay_for_parent)
+	_screen = parent
+
+
+## A kept mistake replayed in 3D from the parent area, then back to its errors.
+func _replay_for_parent(index: int) -> void:
+	_start_mode(_child_name, _child_role, "moment", str(index))
+	var match_screen := _screen as MatchScreen
+	for connection: Dictionary in match_screen.quit_requested.get_connections():
+		match_screen.quit_requested.disconnect(connection["callable"])
+	match_screen.quit_requested.connect(_show_parent.bind("errors"))
 
 
 func _show_championship(cup_id: String) -> void:
@@ -375,6 +420,16 @@ func _capture() -> void:
 			String(_args.get("answer", "ideal")), float(_args.get("after", "2.5")))
 	if match_screen != null and _args.has("pause"):
 		match_screen._set_paused(true)
+	# --pin_try=<code> (pin screen): type that code.
+	if _screen is PinScreen and _args.has("pin_try"):
+		for _n in int(_args.get("tries", "1")):
+			for digit in String(_args["pin_try"]):
+				(_screen as PinScreen).pad.press(digit)
+	# --scroll=<px> (parent area): scroll the tab down.
+	if _screen is ParentScreen and _args.has("scroll"):
+		for _i in 3:
+			await get_tree().process_frame
+		(_screen as ParentScreen)._scroll.scroll_vertical = int(_args["scroll"])
 	for _i in 6:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

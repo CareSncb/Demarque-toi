@@ -12,8 +12,8 @@
   Mettre `APPDATA` sur `.godot/appdata` (Godot ne peut pas écrire dans le vrai %APPDATA%).
   - Après avoir ajouté un `class_name` : `--headless --path . --import`.
   - Tests : `--headless --path . -s res://tests/unit/run_unit_tests.gd`.
-  - Capture : `--path . -- --screen=home|progress|showcase|championship|match --capture=<png> [--seconds=<n>] [--seed=<n>] [--role=FWD]`
-    `[--until=<événement> --after=<s> --close_up=1] [--pause=1] [--until_coach=hint|explain|praise|card --still=1] [--replay=watch|solution|play --replay_at=<s>] [--keep_moments=1] [--panel=learn|train|moments] [--mode=learn|train|challenge|moment --option=<id> --exercise=intro|play|decide|outcome|result|done --answer=ideal|far|late] [--follow=1 --leave=1] [--cup=<id> --play_rounds=<n>] [--mode=league --option=<coupe>]` (voir l'en-tête de `src/app.gd`).
+  - Capture : `--path . -- --screen=home|progress|showcase|championship|pin|parent|match --capture=<png> [--seconds=<n>] [--seed=<n>] [--role=FWD]`
+    `[--until=<événement> --after=<s> --close_up=1] [--pause=1] [--until_coach=hint|explain|praise|card --still=1] [--replay=watch|solution|play --replay_at=<s>] [--keep_moments=1] [--panel=learn|train|moments] [--mode=learn|train|challenge|moment --option=<id> --exercise=intro|play|decide|outcome|result|done --answer=ideal|far|late] [--follow=1 --leave=1] [--cup=<id> --play_rounds=<n>] [--mode=league --option=<coupe>] [--tab=report|maps|errors|matches|code --open=<n> --replay3d=1 --scroll=<px>] [--pin_try=<code>]` (voir l'en-tête de `src/app.gd`).
   - Vue de dessus : `--path . --resolution 1266x585 res://src/debug/sim_debug_view.tscn -- --capture=<png> --seconds=<n>`.
   - Performance : `--path . --disable-vsync -- --screen=match --measure=<s>` (avec la vsync, l'écran du PC plafonne à 30 i/s).
 - `production/` a un `.gdignore` : les captures ne sont pas importées par Godot.

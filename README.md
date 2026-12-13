@@ -7,7 +7,13 @@ lui montre où il aurait dû être, avec des mots simples.
 
 ## État
 
-**Étape 7 sur 9 terminée** : le **Championnat** (3 coupes de 6 équipes ; les autres matchs de
+**Étape 8 sur 9 terminée** : l'**espace parent / coach**, protégé par un code à 4 chiffres
+(0000 au départ, modifiable, jamais gardé en clair). Il propose un bilan automatique tiré des vrais
+matchs, les points forts et faibles, le temps bien placé par situation, les réactions, l'évolution
+par semaine, la carte de chaleur et celle des erreurs, et chaque erreur avec la position de tous les
+joueurs et son replay 3D. Voir [docs/etape8-espace-parent.md](docs/etape8-espace-parent.md).
+
+Étape 7 : le **Championnat** (3 coupes de 6 équipes ; les autres matchs de
 chaque journée sont vraiment simulés, IA contre IA) et **Ma vitrine** (28 trophées, médailles,
 badges et titres, gagnés seulement avec de vrais résultats). Voir
 [docs/etape7-trophees-championnat.md](docs/etape7-trophees-championnat.md).
@@ -69,6 +75,9 @@ Captures (preuves visuelles) :
 <Godot console> --path . -- --screen=showcase --capture=<fichier.png>
 <Godot console> --path . -- --screen=championship --cup=bronze --play_rounds=2 --capture=<fichier.png>
 <Godot console> --path . -- --screen=match --mode=league --option=bronze --seconds=500 --follow=1 --capture=<fichier.png>
+<Godot console> --path . -- --screen=pin --pin_try=1234 --capture=<fichier.png>
+<Godot console> --path . -- --screen=parent --tab=report|maps|errors|matches|code [--open=0 --replay3d=1 --scroll=700] --capture=<fichier.png>
+<Godot console> --headless --path . -s res://tools/parent_demo.gd -- --out=user://history.json   (8 vrais matchs datés sur 4 semaines, captures seulement)
 ```
 
 Performance : `<Godot console> --path . --disable-vsync -- --screen=match --measure=6 --seed=11`.

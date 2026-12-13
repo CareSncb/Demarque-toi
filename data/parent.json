@@ -1,0 +1,28 @@
+{
+  "_note": "Étape 8 : espace parent / coach. Le code PIN n'est jamais gardé en clair (empreinte SHA-256 avec un sel). 0000 n'est pas une vraie protection : l'écran demande de le changer. Les seuils du bilan automatique sont ici.",
+
+  "default_pin": "0000",
+  "pin_digits": 4,
+  "max_failures": 5,
+  "lock_seconds": 30,
+
+  "min_matches": 2,
+  "strength_min": 75,
+  "weakness_max": 55,
+  "situation_min_seconds": 20.0,
+  "situation_good": 0.7,
+  "situation_weak": 0.5,
+  "reaction_min_transitions": 3,
+  "reaction_late_seconds": 2.5,
+  "reaction_on_time_share": 0.5,
+  "zone_cols": 3,
+  "zone_rows": 3,
+  "zone_min_errors": 2,
+  "zone_error_share": 0.3,
+  "trend_min_points": 2,
+  "trend_change": 5,
+  "weeks_shown": 8,
+  "errors_shown": 30,
+  "matches_shown": 15,
+  "snapshot_round": 0.1
+}

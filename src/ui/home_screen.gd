@@ -17,6 +17,8 @@ signal progress_requested
 signal championship_requested(first_name: String, role: String)
 ## Emitted when the child opens "Ma vitrine".
 signal showcase_requested
+## The "Espace parent" button (the PIN comes next).
+signal parent_requested
 
 var save := SaveSystem.new()
 var moments := MomentStore.new()
@@ -29,6 +31,7 @@ var play_button: Button
 var progress_button: Button
 var championship_button: Button
 var showcase_button: Button
+var parent_button: Button
 ## The mode buttons by mode: "learn", "train", "challenge", "moments".
 var mode_buttons: Dictionary = {}
 ## The list shown over the home screen (lessons, themes or moments).
@@ -133,6 +136,14 @@ func _ready() -> void:
 		_remember()
 		showcase_requested.emit())
 	bottom.add_child(showcase_button)
+	# For the adults: small and plain, under the child's buttons.
+	parent_button = _button(GameData.text("parent.home_button"), Color(1, 1, 1, 0.14), Color("#d8f0dc"), 38, 15)
+	parent_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	parent_button.custom_minimum_size.x = 190
+	parent_button.pressed.connect(func() -> void:
+		_remember()
+		parent_requested.emit())
+	column.add_child(parent_button)
 	_build_list_layer()
 
 	var profile := save.load_profile()

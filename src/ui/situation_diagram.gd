@@ -94,7 +94,9 @@ func _draw() -> void:
 			var back := to - dir.normalized() * unit * 1.2
 			draw_colored_polygon(PackedVector2Array([to + dir.normalized() * unit * 0.4, back + side, back - side]), BETTER)
 		var font := get_theme_default_font()
-		draw_string_outline(font, ideal + Vector2(-60, -unit * 2.2), label_better, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, 5, Color.BLACK)
-		draw_string(font, ideal + Vector2(-60, -unit * 2.2), label_better, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, BETTER)
+		# Kept inside the drawing, even for a place near the side.
+		var label_at := Vector2(clampf(ideal.x - 60.0, 0.0, maxf(0.0, size.x - 120.0)), ideal.y - unit * 2.2)
+		draw_string_outline(font, label_at, label_better, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, 5, Color.BLACK)
+		draw_string(font, label_at, label_better, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, BETTER)
 		draw_string_outline(font, child_at + Vector2(-40, unit * 3.0), label_you, HORIZONTAL_ALIGNMENT_CENTER, 80, 16, 5, Color.BLACK)
 		draw_string(font, child_at + Vector2(-40, unit * 3.0), label_you, HORIZONTAL_ALIGNMENT_CENTER, 80, 16, CHILD)
