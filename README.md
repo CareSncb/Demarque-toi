@@ -7,7 +7,12 @@ lui montre où il aurait dû être, avec des mots simples.
 
 ## État
 
-**Étape 5 sur 9 terminée** : en plus du match amical, l'accueil propose **Apprendre**
+**Étape 6 sur 9 terminée** : à la fin d'un match, l'enfant voit ses vraies statistiques et son
+**score tactique** (Placement, Vision du jeu, Défense, Sans ballon, Décisions rapides, Jeu
+collectif), et **Mes progrès** montre son évolution match après match. Voir
+[docs/etape6-stats.md](docs/etape6-stats.md).
+
+En plus du match amical, l'accueil propose **Apprendre**
 (6 leçons dans l'ordre), **S'entraîner** (un thème), **Défis** (le jeu se fige, l'enfant
 touche où il irait) et **Mes erreurs** (les erreurs importantes des derniers matchs, à revoir).
 Les situations sont construites à partir des places de l'IA puis jouées librement ; les
@@ -54,6 +59,8 @@ Captures (preuves visuelles) :
 <Godot console> --path . -- --screen=match --mode=learn --option=free --exercise=intro|play|result|done --capture=<fichier.png> --seed=4
 <Godot console> --path . -- --screen=match --mode=challenge --exercise=decide|outcome|result --answer=ideal|far|late --capture=<fichier.png> --seed=5
 <Godot console> --path . -- --screen=match --mode=moment --option=0 --capture=<fichier.png>
+<Godot console> --path . -- --screen=match --seconds=240 --follow=1 --leave=1 --capture=<fichier.png> --seed=8
+<Godot console> --path . -- --screen=progress --capture=<fichier.png>
 ```
 
 Performance : `<Godot console> --path . --disable-vsync -- --screen=match --measure=6 --seed=11`.
@@ -62,9 +69,10 @@ Performance : `<Godot console> --path . --disable-vsync -- --screen=match --meas
 
 - `src/sim/` — la simulation, indépendante de tout affichage.
 - `src/modes/` — situations, étoiles, niveaux et séries d'exercices (sans affichage).
+- `src/stats/` — statistiques du match, score tactique et historique (sans affichage).
 - `src/analysis/` — le coach : situations, placement, décisions, rythme des corrections (sans affichage).
 - `src/view/` — le match en 3D (terrain, personnages, caméra, contrôles tactiles, cercle du coach).
-- `src/ui/` — les menus (accueil, choix du poste), le message et la carte du coach.
+- `src/ui/` — les menus (accueil, choix du poste, Mes progrès), le message et la carte du coach, la fin du match.
 - `src/core/` — données, sauvegarde, orientation de l'écran.
 - `src/characters/`, `src/shaders/`, `assets/` — personnages 3D et polices (licences dans les dossiers).
 - `src/debug/` — la vue de dessus de contrôle.

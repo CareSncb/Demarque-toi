@@ -27,6 +27,9 @@ var role := "LEFT"
 var seed := 1
 ## Joystick vector held by tests and captures (zero = use the real controls).
 var forced_stick := Vector2.ZERO
+## QA captures only: the child's player is steered as a child who does what the
+## team needs would steer it (runs to the AI's place, passes to the best mate).
+var follow_team := false
 ## Player id the camera films up close (QA captures only), -1 = normal camera.
 var close_up_id := -1
 ## The coach: analysis of the child's play and the corrections it shows.
@@ -71,6 +74,13 @@ var _counted: Dictionary = {}
 var _level_change: Dictionary = {}
 var _moment: Dictionary = {}
 var _moments_saved := false
+## The child's statistics of the friendly match (null in the other modes).
+var statistics: MatchStatistics
+## Where the matches are kept for "Mes progrès" (tests point it elsewhere).
+var history := MatchHistory.new()
+var summary: MatchSummary
+var _entry: Dictionary = {}
+var _summary_at := -1.0
 
 
 ## Chooses the child's name and role before the scene enters the tree.
@@ -112,6 +122,7 @@ func _ready() -> void:
 	if mode == "match":
 		manager.setup(seed, role, levels.sim_config(level_index))
 		coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
+		statistics = MatchStatistics.new()
 	coach.texts = func(key: String) -> String: return GameData.text(key)
 	recorder = ReplayRecorder.new(coach.cfg)
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
@@ -256,6 +267,9 @@ func _build_hud() -> void:
 	panel.start_pressed.connect(func() -> void: session.begin())
 	panel.point_chosen.connect(_on_point_chosen)
 	panel.action_pressed.connect(_on_panel_action)
+	summary = MatchSummary.new()
+	layer.add_child(summary)
+	summary.home_pressed.connect(_leave)
 	_pause_layer = _build_pause_menu()
 	layer.add_child(_pause_layer)
 	if session == null:
@@ -554,10 +568,38 @@ func _reset_view() -> void:
 		_last_action_time[p.id] = p.action_time
 
 
+## Leaving (pause menu, end of a series, a saved moment): a friendly match
+## played long enough first shows its statistics.
 func _quit() -> void:
+	if statistics != null and _entry.is_empty() and statistics.played_seconds >= statistics.t("min_match_seconds") and replay == null:
+		_pause_layer.visible = false
+		_show_summary(false)
+		return
+	_leave()
+
+
+func _leave() -> void:
 	get_tree().paused = false
 	_save_moments()
 	quit_requested.emit()
+
+
+## The match's statistics, kept once in the history (when long enough).
+func record_match() -> Dictionary:
+	if statistics == null:
+		return {}
+	if _entry.is_empty():
+		var level_id := String(progress.difficulty.level(level_index)["id"])
+		_entry = MatchHistory.entry_for(statistics.summary(coach), manager.state, manager.human().team, role, level_id, first_name)
+		# Only a match the child really played himself (not watched on autopilot).
+		if statistics.played_seconds >= statistics.t("min_match_seconds"):
+			history.add(_entry)
+	return _entry
+
+
+func _show_summary(finished: bool) -> void:
+	_save_moments()
+	summary.open(record_match(), finished)
 
 
 ## Keeps the important mistakes of this match for "Revoir mes erreurs".
@@ -585,6 +627,8 @@ func _process(delta: float) -> void:
 		manager.step(dt)
 		coach.step(dt)
 		recorder.attach_clips(coach.records, manager.state.clock)
+		if statistics != null:
+			statistics.watch(manager, coach)
 		buffer.record(manager.state)
 		_collect_actions()
 		_accumulator -= dt
@@ -593,6 +637,9 @@ func _process(delta: float) -> void:
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
 	render(delta)
+	if _summary_at >= 0.0 and view_time >= _summary_at:
+		_summary_at = -1.0
+		_show_summary(true)
 
 
 func _process_replay(delta: float) -> void:
@@ -674,6 +721,8 @@ func _collect_actions() -> void:
 			_show_banner(GameData.text("full_time"), float(e["t"]))
 			if replay == null:
 				_save_moments()
+				if statistics != null and statistics.played_seconds >= statistics.t("min_match_seconds"):
+					_summary_at = float(e["t"]) + 2.5
 
 
 func _show_banner(text: String, at: float) -> void:
@@ -709,6 +758,9 @@ func _update_hud() -> void:
 # --- Child input ------------------------------------------------------------
 
 func _read_keyboard() -> void:
+	if follow_team:
+		_steer_like_the_team()
+		return
 	var move := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): move.x -= 1.0
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): move.x += 1.0
@@ -720,6 +772,23 @@ func _read_keyboard() -> void:
 	var screen_move: Vector2 = stick if stick.length() > 0.0 else move.limit_length(1.0)
 	if screen_move.length() > 0.0 or manager.controller.active:
 		manager.controller.set_move(camera.screen_to_field_direction(screen_move))
+
+
+func _steer_like_the_team() -> void:
+	var me := manager.human()
+	manager.controller.active = true
+	if manager.state.carrier_id != me.id:
+		var aim := manager.ai.target_for(me, manager.brains[me.team], me.target)
+		var gap: Vector2 = aim.get("point", me.pos) - me.pos
+		manager.controller.set_move(gap.normalized() if gap.length() > 0.3 else gap / 0.3)
+	elif manager.state.clock - me.action_time > 0.7:
+		var best := -INF
+		var target := me.pos
+		for o in manager.ai.score_options(me):
+			if String(o["kind"]) == "pass" and float(o["value"]) > best:
+				best = float(o["value"])
+				target = manager.state.player(int(o["to"])).pos
+		manager.controller.request_pass(target)
 
 
 func _unhandled_input(event: InputEvent) -> void:

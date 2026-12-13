@@ -91,6 +91,48 @@
     "no_moments": "Aucune erreur à revoir pour l'instant. Joue un match !",
     "moment_on": "Match du %s, à %s"
   },
+  "stats": {
+    "title_end": "Fin du match",
+    "title_left": "Ton match",
+    "score_line": "BLEUS %d - %d ROUGES",
+    "played": "tu as joué %d min",
+    "counts": {
+      "passes": "Passes réussies",
+      "controls": "Contrôles réussis",
+      "dribbles": "Dribbles réussis",
+      "shots": "Tirs (buts)",
+      "interceptions": "Interceptions",
+      "recoveries": "Ballons récupérés",
+      "runs": "Appels",
+      "good_moves": "Bons déplacements",
+      "position_errors": "Erreurs de placement",
+      "decision_errors": "Mauvais choix avec le ballon",
+      "zone": "Bien placé"
+    },
+    "tactical_title": "Ton score tactique",
+    "axes": {
+      "placement": "Placement",
+      "vision": "Vision du jeu",
+      "defence": "Défense",
+      "off_ball": "Sans ballon",
+      "quick": "Décisions rapides",
+      "team": "Jeu collectif"
+    },
+    "not_enough_note": "— : pas assez vu pendant ce match",
+    "overall": "Score tactique : %d sur 100",
+    "home": "Accueil",
+    "progress": "Mes progrès",
+    "matches_played": "%d matchs joués",
+    "no_matches": "Joue un match pour voir tes progrès !",
+    "chart_title": "Ton score tactique, match après match",
+    "last_match": "Ton dernier match",
+    "compare_note": "Les petits chiffres : la différence avec le match d'avant.",
+    "totals": "Depuis le début",
+    "totals_lines": ["Passes réussies : %d", "Ballons récupérés : %d", "Bons déplacements : %d"],
+    "results": {"win": "Gagné %d-%d", "loss": "Perdu %d-%d", "draw": "Nul %d-%d"},
+    "match_line": "%s · %s · score %s",
+    "back": "Retour"
+  },
   "roles": {
     "GK": {"name": "Gardien", "short": "GB", "job": "Tu protèges le but. Place-toi entre le ballon et le but, et relance vers un copain libre."},
     "DEF": {"name": "Défenseur", "short": "DEF", "job": "Tu restes derrière tes copains. Tu empêches l'attaquant d'aller vers notre but."},

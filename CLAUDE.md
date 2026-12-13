@@ -7,13 +7,13 @@
   jamais de suppression de branche sans accord.
 - Menus en portrait, match en paysage.
 - Architecture et plan : `docs/architecture.md`. Bilan de chaque étape : `docs/etapeN-*.md`.
-- La simulation (`src/sim/`) et l'analyse (`src/analysis/`) ne dépendent d'aucun affichage. Tous les nombres de jeu sont dans `data/`.
+- La simulation (`src/sim/`), l'analyse (`src/analysis/`) et les stats (`src/stats/`) ne dépendent d'aucun affichage. Tous les nombres de jeu sont dans `data/`.
 - Godot : `C:/Users/perce/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe`.
   Mettre `APPDATA` sur `.godot/appdata` (Godot ne peut pas écrire dans le vrai %APPDATA%).
   - Après avoir ajouté un `class_name` : `--headless --path . --import`.
   - Tests : `--headless --path . -s res://tests/unit/run_unit_tests.gd`.
-  - Capture : `--path . -- --screen=home|match --capture=<png> [--seconds=<n>] [--seed=<n>] [--role=FWD]`
-    `[--until=<événement> --after=<s> --close_up=1] [--pause=1] [--until_coach=hint|explain|praise|card --still=1] [--replay=watch|solution|play --replay_at=<s>] [--keep_moments=1] [--panel=learn|train|moments] [--mode=learn|train|challenge|moment --option=<id> --exercise=intro|play|decide|outcome|result|done --answer=ideal|far|late]` (voir l'en-tête de `src/app.gd`).
+  - Capture : `--path . -- --screen=home|progress|match --capture=<png> [--seconds=<n>] [--seed=<n>] [--role=FWD]`
+    `[--until=<événement> --after=<s> --close_up=1] [--pause=1] [--until_coach=hint|explain|praise|card --still=1] [--replay=watch|solution|play --replay_at=<s>] [--keep_moments=1] [--panel=learn|train|moments] [--mode=learn|train|challenge|moment --option=<id> --exercise=intro|play|decide|outcome|result|done --answer=ideal|far|late] [--follow=1 --leave=1]` (voir l'en-tête de `src/app.gd`).
   - Vue de dessus : `--path . --resolution 1266x585 res://src/debug/sim_debug_view.tscn -- --capture=<png> --seconds=<n>`.
   - Performance : `--path . --disable-vsync -- --screen=match --measure=<s>` (avec la vsync, l'écran du PC plafonne à 30 i/s).
 - `production/` a un `.gdignore` : les captures ne sont pas importées par Godot.

@@ -1,7 +1,7 @@
 extends Node
-## Root of the game: shows the portrait home screen, switches to landscape for
+## Root of the game: shows the portrait home screen (and "Mes progrès"), switches to landscape for
 ## the match, and back. Capture mode for QA evidence:
-##   -- --screen=home|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
+##   -- --screen=home|progress|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
@@ -9,6 +9,7 @@ extends Node
 ##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
 ##      [--keep_moments=1] (after --until_coach: keep the match's mistakes for "Revoir mes erreurs")
 ##   [--panel=learn|train|moments] (home: open that list)
+##   [--follow=1] (match: the child's player does what the team needs) [--leave=1] (then leave: statistics)
 ##   [--mode=learn|train|challenge|moment --option=<lesson|theme|index>] (match: that mode)
 ##      [--exercise=intro|play|decide|outcome|result|done --index=<n> --answer=ideal|far|late]
 ##      (stop at that panel of situation n; challenges answer as told)
@@ -22,7 +23,9 @@ var _args: Dictionary = {}
 
 func _ready() -> void:
 	_args = _user_args()
-	if String(_args.get("screen", "home")) == "match":
+	if String(_args.get("screen", "home")) == "progress":
+		_show_progress()
+	elif String(_args.get("screen", "home")) == "match":
 		_start_mode(String(_args.get("name", "Léa")), String(_args.get("role", "LEFT")),
 			String(_args.get("mode", "match")), String(_args.get("option", "")))
 	else:
@@ -49,9 +52,19 @@ func _show_home() -> void:
 	add_child(home)
 	home.play_requested.connect(_start_match)
 	home.mode_requested.connect(_start_mode)
+	home.progress_requested.connect(_show_progress)
 	_screen = home
 	if _args.has("panel"):
 		home.open_list(String(_args["panel"]))
+
+
+func _show_progress() -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	var progress := ProgressScreen.new()
+	add_child(progress)
+	progress.back_pressed.connect(_show_home)
+	_screen = progress
 
 
 func _start_match(first_name: String, role: String) -> void:
@@ -239,6 +252,8 @@ func _capture() -> void:
 		var parts := String(_args["joystick"]).split(",")
 		var stick := Vector2(float(parts[0]), float(parts[1]))
 		match_screen.forced_stick = stick
+	if match_screen != null and _args.has("follow"):
+		match_screen.follow_team = true
 	if match_screen != null and seconds > 0.0:
 		var dt := match_screen.manager.cfg.t("fixed_dt")
 		var steps := int(seconds / dt)
@@ -289,6 +304,9 @@ func _capture() -> void:
 	# moment; --replay_at=<s> stops that far into it, otherwise at its end.
 	if match_screen != null and _args.has("replay"):
 		await _play_replay(match_screen, String(_args["replay"]), float(_args.get("replay_at", "-1")))
+	if match_screen != null and _args.has("leave"):
+		# As if "Quitter le match" were pressed: the statistics of the match.
+		match_screen._quit()
 	if match_screen != null and match_screen.session != null and _args.has("exercise"):
 		await _play_exercise(match_screen, String(_args["exercise"]), int(_args.get("index", "0")),
 			String(_args.get("answer", "ideal")), float(_args.get("after", "2.5")))

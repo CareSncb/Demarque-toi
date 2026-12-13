@@ -1,0 +1,39 @@
+{
+  "_note": "Étape 6 : statistiques et score tactique. Tout vient de ce qui a été observé pendant le match (journal d'événements + coach) ; un score sans assez d'observations n'est pas inventé (-1, affiché « — »). Les bonus restent petits : un score se gagne surtout par le temps bien placé.",
+
+  "min_match_seconds": 60.0,
+  "min_judged_seconds": 20.0,
+  "min_side_seconds": 10.0,
+  "min_ball_actions": 3,
+  "min_transitions": 2,
+  "min_passes_for_ratio": 2,
+
+  "defence_situations": ["ball_lost", "defending", "loose_ball"],
+  "attack_situations": ["build_up", "teammate_attack", "counter_attack"],
+
+  "defence_action_bonus": 4.0,
+  "defence_bonus_max": 15.0,
+  "move_bonus": 3.0,
+  "move_bonus_max": 15.0,
+
+  "transition_ignore": 0.3,
+  "transition_window": 6.0,
+  "reaction_good_seconds": 2.5,
+  "closing_speed": 1.5,
+
+  "crowd_codes": ["too_close_mate", "too_close_carrier", "double_press"],
+  "crowd_errors_full": 3,
+  "crowd_penalty": 0.5,
+  "dribble_min_speed": 2.0,
+  "team_pass_weight": 0.5,
+
+  "run_speed": 3.0,
+  "run_gap": 2.0,
+  "run_receive_window": 3.0,
+
+  "heat_cols": 12,
+  "heat_rows": 8,
+  "heat_interval": 0.5,
+
+  "history_keep": 100
+}

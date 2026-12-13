@@ -10,6 +10,8 @@ signal play_requested(first_name: String, role: String)
 ## Emitted for the other modes: "learn" (option = lesson id), "train" (theme),
 ## "challenge" (no option) or "moment" (option = index of the saved moment).
 signal mode_requested(first_name: String, role: String, mode: String, option: String)
+## Emitted when the child opens "Mes progrès".
+signal progress_requested
 
 var save := SaveSystem.new()
 var moments := MomentStore.new()
@@ -19,6 +21,7 @@ var role_title: Label
 var role_job: Label
 var level_label: Label
 var play_button: Button
+var progress_button: Button
 ## The mode buttons by mode: "learn", "train", "challenge", "moments".
 var mode_buttons: Dictionary = {}
 ## The list shown over the home screen (lessons, themes or moments).
@@ -98,6 +101,11 @@ func _ready() -> void:
 		button.pressed.connect(_on_mode.bind(mode))
 		row.add_child(button)
 		mode_buttons[mode] = button
+	progress_button = _button(GameData.text("stats.progress"), Color("#ffffff"), Color("#14431f"), 50, 19)
+	progress_button.pressed.connect(func() -> void:
+		_remember()
+		progress_requested.emit())
+	column.add_child(progress_button)
 	_build_list_layer()
 
 	var profile := save.load_profile()
