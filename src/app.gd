@@ -1,7 +1,8 @@
 extends Node
-## Root of the game: shows the portrait home screen (and "Mes progrès"), switches to landscape for
+## Root of the game: shows the portrait screens (home, "Mes progrès", "Ma vitrine",
+## the championship), switches to landscape for
 ## the match, and back. Capture mode for QA evidence:
-##   -- --screen=home|progress|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
+##   -- --screen=home|progress|showcase|championship|match --capture=<png> [--seconds=<n>] [--role=FWD] [--seed=<n>]
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
@@ -10,6 +11,8 @@ extends Node
 ##      [--keep_moments=1] (after --until_coach: keep the match's mistakes for "Revoir mes erreurs")
 ##   [--panel=learn|train|moments] (home: open that list)
 ##   [--follow=1] (match: the child's player does what the team needs) [--leave=1] (then leave: statistics)
+##   [--cup=bronze --play_rounds=<n>] (championship: start a season of that cup and play n rounds,
+##      every match simulated, the child's team on autopilot) ; --mode=league --option=<cup>: its next match
 ##   [--mode=learn|train|challenge|moment --option=<lesson|theme|index>] (match: that mode)
 ##      [--exercise=intro|play|decide|outcome|result|done --index=<n> --answer=ideal|far|late]
 ##      (stop at that panel of situation n; challenges answer as told)
@@ -19,12 +22,24 @@ const MATCH_SCENE := preload("res://src/view/match_screen.tscn")
 
 var _screen: Node
 var _args: Dictionary = {}
+## The child's name and position, kept between the championship screens.
+var _child_name := ""
+var _child_role := "LEFT"
 
 
 func _ready() -> void:
 	_args = _user_args()
+	var profile := SaveSystem.new().load_profile()
+	_child_name = String(profile.get("first_name", ""))
+	_child_role = String(profile.get("role", "LEFT"))
+	if _args.has("play_rounds"):
+		_simulate_rounds(String(_args.get("cup", "bronze")), int(_args["play_rounds"]))
 	if String(_args.get("screen", "home")) == "progress":
 		_show_progress()
+	elif String(_args.get("screen", "home")) == "showcase":
+		_show_showcase()
+	elif String(_args.get("screen", "home")) == "championship":
+		_show_championship(String(_args.get("cup", "")))
 	elif String(_args.get("screen", "home")) == "match":
 		_start_mode(String(_args.get("name", "Léa")), String(_args.get("role", "LEFT")),
 			String(_args.get("mode", "match")), String(_args.get("option", "")))
@@ -53,6 +68,11 @@ func _show_home() -> void:
 	home.play_requested.connect(_start_match)
 	home.mode_requested.connect(_start_mode)
 	home.progress_requested.connect(_show_progress)
+	home.showcase_requested.connect(_show_showcase)
+	home.championship_requested.connect(func(first_name: String, role: String) -> void:
+		_child_name = first_name
+		_child_role = role
+		_show_championship(""))
 	_screen = home
 	if _args.has("panel"):
 		home.open_list(String(_args["panel"]))
@@ -67,6 +87,46 @@ func _show_progress() -> void:
 	_screen = progress
 
 
+func _show_showcase() -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	var showcase := ShowcaseScreen.new()
+	add_child(showcase)
+	showcase.back_pressed.connect(_show_home)
+	_screen = showcase
+
+
+func _show_championship(cup_id: String) -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	var screen := ChampionshipScreen.new()
+	screen.cup_id = cup_id
+	add_child(screen)
+	screen.back_pressed.connect(_show_home)
+	screen.play_requested.connect(func(cup: String) -> void: _start_mode(_child_name, _child_role, "league", cup))
+	_screen = screen
+
+
+## QA captures only: starts a season of `cup_id` (if none is going on) and plays
+## `rounds` rounds, every match simulated to the end (the child's team on
+## autopilot, so no tactical score for him).
+func _simulate_rounds(cup_id: String, rounds: int) -> void:
+	var league := Championship.new()
+	var s := league.season(cup_id)
+	if s.is_empty() or bool(s["done"]):
+		s = league.start_season(cup_id, int(_args.get("seed", "7")))
+	for _r in rounds:
+		s = league.season(cup_id)
+		if bool(s["done"]):
+			break
+		var opp := league.opponent(s)
+		var mine: Dictionary = Championship.simulate_all([{"home": league.child_id(), "away": opp, "seed": league.match_seed(s),
+			"cfg": league.sim_config_for(cup_id, league.child_id(), opp)}])[0]
+		var others := Championship.simulate_all(league.other_jobs(s))
+		var info := league.record_round(cup_id, mine["score"], mine["players"], {}, others)
+		print("round ", int(s["round"]), " ", mine["score"], " ", info)
+
+
 func _start_match(first_name: String, role: String) -> void:
 	_start_mode(first_name, role, "match", "")
 
@@ -78,7 +138,10 @@ func _start_mode(first_name: String, role: String, mode: String, option: String)
 	match_screen.configure(first_name, role, int(_args.get("seed", str(Time.get_ticks_usec() % 100000))))
 	match_screen.configure_mode(mode, option)
 	add_child(match_screen)
-	match_screen.quit_requested.connect(_show_home)
+	if match_screen.mode == "league":
+		match_screen.quit_requested.connect(_show_championship.bind(option))
+	else:
+		match_screen.quit_requested.connect(_show_home)
 	_screen = match_screen
 
 

@@ -41,7 +41,7 @@ var stats := {
 	"judged_seconds": 0.0, "good_seconds": 0.0, "by_situation": {},
 	"good_moves": 0, "errors": {"1": 0, "2": 0, "3": 0},
 	"decisions_good": 0, "risks_ok": 0, "cards": 0,
-	"replays": 0, "replays_fixed": 0,
+	"replays": 0, "replays_fixed": 0, "good_moves_by": {},
 }
 var last_assessment: Dictionary = {}
 ## False in a replayed situation: no correction card there.
@@ -109,7 +109,7 @@ func step(dt: float) -> void:
 		_resolve(p)
 		return
 	if _current.is_empty():
-		_current = {"code": code, "since": state.clock, "raised": false}
+		_current = {"code": code, "since": state.clock, "raised": false, "situation": String(a["situation"])}
 	elif String(_current["code"]) != code:
 		# Still badly placed, for another reason: the same bad moment goes on.
 		_current["code"] = code
@@ -183,6 +183,9 @@ func _resolve(p: SimPlayer) -> void:
 	if moving and state.clock - float(_current["since"]) >= cfg.t("reaction_allowance"):
 		# He fixed a real error himself: a relevant move without the ball.
 		stats["good_moves"] = int(stats["good_moves"]) + 1
+		var by: Dictionary = stats["good_moves_by"]
+		var where := String(_current.get("situation", ""))
+		by[where] = int(by.get(where, 0)) + 1
 	var was_hinted: bool = _current.get("raised", false) and _hint_on
 	if was_hinted and moving and state.clock - _hint_since <= cfg.t("hint_max_seconds") + cfg.t("praise_window") \
 			and state.clock - _last_praise_at >= cfg.t("praise_cooldown"):

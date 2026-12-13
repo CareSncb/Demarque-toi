@@ -30,6 +30,17 @@ static func text(key: String) -> String:
 	return String(node)
 
 
+## A list of French texts by dotted key (for example "league.ranks").
+static func texts(key: String) -> Array:
+	var node: Variant = read("strings_fr.json")
+	for part in key.split("."):
+		if node is Dictionary and (node as Dictionary).has(part):
+			node = node[part]
+		else:
+			return []
+	return node if node is Array else []
+
+
 ## A number from data/view_tuning.json.
 static func view(key: String) -> float:
 	var tuning := read("view_tuning.json")

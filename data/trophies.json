@@ -1,0 +1,39 @@
+{
+  "_note": "Étape 7 : la vitrine. kind : trophy, medal, badge ou title. test : career (total depuis le début, compté seulement quand l'enfant joue lui-même), match (dans un seul match), profile (niveau, leçons, défis), cup (classement final d'un championnat), title (titre de fin de championnat). Les textes sont dans strings_fr.json (trophies).",
+
+  "match_min_judged_seconds": 60.0,
+
+  "trophies": [
+    {"id": "first_match", "kind": "badge", "test": "career", "stat": "matches", "goal": 1},
+    {"id": "moves_10", "kind": "badge", "test": "career", "stat": "good_moves", "goal": 10},
+    {"id": "interceptions_5", "kind": "badge", "test": "career", "stat": "interceptions", "goal": 5},
+    {"id": "runs_5", "kind": "badge", "test": "career", "stat": "runs", "goal": 5},
+    {"id": "defence_10", "kind": "badge", "test": "career", "stat": "defence_good", "goal": 10},
+    {"id": "passes_20", "kind": "badge", "test": "career", "stat": "passes_ok", "goal": 20},
+    {"id": "first_goal", "kind": "badge", "test": "career", "stat": "goals", "goal": 1},
+    {"id": "fixed_3", "kind": "badge", "test": "career", "stat": "replays_fixed", "goal": 3},
+    {"id": "challenge_15", "kind": "badge", "test": "profile", "stat": "challenge_best", "goal": 15},
+
+    {"id": "matches_10", "kind": "medal", "test": "career", "stat": "matches", "goal": 10},
+    {"id": "moves_50", "kind": "medal", "test": "career", "stat": "good_moves", "goal": 50},
+    {"id": "clean_match", "kind": "medal", "test": "match", "check": "no_major_errors"},
+    {"id": "placement_80", "kind": "medal", "test": "match", "check": "axis", "axis": "placement", "goal": 80},
+    {"id": "team_80", "kind": "medal", "test": "match", "check": "axis", "axis": "team", "goal": 80},
+    {"id": "improved", "kind": "medal", "test": "match", "check": "improved", "goal": 5},
+    {"id": "level_2", "kind": "medal", "test": "profile", "stat": "level", "goal": 2},
+    {"id": "podium_bronze", "kind": "medal", "test": "cup", "cup": "bronze", "rank": 3},
+    {"id": "podium_argent", "kind": "medal", "test": "cup", "cup": "argent", "rank": 3},
+    {"id": "podium_or", "kind": "medal", "test": "cup", "cup": "or", "rank": 3},
+
+    {"id": "cup_bronze", "kind": "trophy", "test": "cup", "cup": "bronze", "rank": 1},
+    {"id": "cup_argent", "kind": "trophy", "test": "cup", "cup": "argent", "rank": 1},
+    {"id": "cup_or", "kind": "trophy", "test": "cup", "cup": "or", "rank": 1},
+    {"id": "lessons_all", "kind": "trophy", "test": "profile", "stat": "lessons_done", "goal": 6},
+    {"id": "level_4", "kind": "trophy", "test": "profile", "stat": "level", "goal": 4},
+
+    {"id": "title_passer", "kind": "title", "test": "title"},
+    {"id": "title_defender", "kind": "title", "test": "title"},
+    {"id": "title_placement", "kind": "title", "test": "title"},
+    {"id": "title_team", "kind": "title", "test": "title"}
+  ]
+}

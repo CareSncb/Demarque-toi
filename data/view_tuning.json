@@ -1,4 +1,6 @@
 {
+  "summary_delay": 2.5,
+  "summary_trophy_names": 2,
   "_note": "Réglages de l'affichage 3D du match (pas de règles de jeu ici).",
   "view_delay": 0.15,
   "snapshot_keep_seconds": 1.5,

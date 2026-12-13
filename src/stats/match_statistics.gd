@@ -107,6 +107,8 @@ func _read_events(state: MatchState, child: SimPlayer, playing: bool) -> void:
 			"goal":
 				if not bool(e.get("own_goal", false)) and int(e["team"]) == child.team:
 					counts["goals"] += 1
+					# A ball that goes in off him (a deflection, a pass) is a shot on target too.
+					counts["shots"] = maxi(int(counts["shots"]), int(counts["goals"]))
 			"interception":
 				counts["interceptions"] += 1
 			"recovery":
@@ -191,6 +193,10 @@ func summary(coach: EducationalFeedback) -> Dictionary:
 	var decision_errors := 0
 	var crowd_errors := 0
 	var errors: Array = []
+	var defence_moves := 0
+	var moves_by: Dictionary = cs.get("good_moves_by", {})
+	for name: String in tuning["defence_situations"]:
+		defence_moves += int(moves_by.get(name, 0))
 	for r in coach.records:
 		var kind := String(r.get("kind", ""))
 		if kind not in ["position", "decision"]:
@@ -212,6 +218,7 @@ func summary(coach: EducationalFeedback) -> Dictionary:
 		"risks_ok": int(cs["risks_ok"]), "position_errors": position_errors,
 		"decision_errors": decision_errors, "crowd_errors": crowd_errors,
 		"replays": int(cs["replays"]), "replays_fixed": int(cs["replays_fixed"]),
+		"good_moves_defence": defence_moves,
 	}
 	var trans := {"attack": [0, 0], "defence": [0, 0], "reaction_total": 0.0, "reactions": 0}
 	for tr in transitions:

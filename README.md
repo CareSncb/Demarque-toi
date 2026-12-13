@@ -7,7 +7,12 @@ lui montre où il aurait dû être, avec des mots simples.
 
 ## État
 
-**Étape 6 sur 9 terminée** : à la fin d'un match, l'enfant voit ses vraies statistiques et son
+**Étape 7 sur 9 terminée** : le **Championnat** (3 coupes de 6 équipes ; les autres matchs de
+chaque journée sont vraiment simulés, IA contre IA) et **Ma vitrine** (28 trophées, médailles,
+badges et titres, gagnés seulement avec de vrais résultats). Voir
+[docs/etape7-trophees-championnat.md](docs/etape7-trophees-championnat.md).
+
+À la fin d'un match, l'enfant voit ses vraies statistiques et son
 **score tactique** (Placement, Vision du jeu, Défense, Sans ballon, Décisions rapides, Jeu
 collectif), et **Mes progrès** montre son évolution match après match. Voir
 [docs/etape6-stats.md](docs/etape6-stats.md).
@@ -61,6 +66,9 @@ Captures (preuves visuelles) :
 <Godot console> --path . -- --screen=match --mode=moment --option=0 --capture=<fichier.png>
 <Godot console> --path . -- --screen=match --seconds=240 --follow=1 --leave=1 --capture=<fichier.png> --seed=8
 <Godot console> --path . -- --screen=progress --capture=<fichier.png>
+<Godot console> --path . -- --screen=showcase --capture=<fichier.png>
+<Godot console> --path . -- --screen=championship --cup=bronze --play_rounds=2 --capture=<fichier.png>
+<Godot console> --path . -- --screen=match --mode=league --option=bronze --seconds=500 --follow=1 --capture=<fichier.png>
 ```
 
 Performance : `<Godot console> --path . --disable-vsync -- --screen=match --measure=6 --seed=11`.
@@ -68,11 +76,11 @@ Performance : `<Godot console> --path . --disable-vsync -- --screen=match --meas
 ## Organisation
 
 - `src/sim/` — la simulation, indépendante de tout affichage.
-- `src/modes/` — situations, étoiles, niveaux et séries d'exercices (sans affichage).
+- `src/modes/` — situations, étoiles, niveaux, séries d'exercices, trophées et championnat (sans affichage).
 - `src/stats/` — statistiques du match, score tactique et historique (sans affichage).
 - `src/analysis/` — le coach : situations, placement, décisions, rythme des corrections (sans affichage).
 - `src/view/` — le match en 3D (terrain, personnages, caméra, contrôles tactiles, cercle du coach).
-- `src/ui/` — les menus (accueil, choix du poste, Mes progrès), le message et la carte du coach, la fin du match.
+- `src/ui/` — les menus (accueil, choix du poste, Mes progrès, Ma vitrine, Championnat), le message et la carte du coach, la fin du match.
 - `src/core/` — données, sauvegarde, orientation de l'écran.
 - `src/characters/`, `src/shaders/`, `assets/` — personnages 3D et polices (licences dans les dossiers).
 - `src/debug/` — la vue de dessus de contrôle.

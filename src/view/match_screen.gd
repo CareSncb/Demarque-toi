@@ -80,7 +80,20 @@ var statistics: MatchStatistics
 var history := MatchHistory.new()
 var summary: MatchSummary
 var _entry: Dictionary = {}
-var _summary_at := -1.0
+## Real seconds left before the end-of-match panel (-1: not waiting). The
+## match clock stops at full time, so this wait is counted in real time.
+var _summary_in := -1.0
+## Trophies won (tests point `path` elsewhere before the scene enters the tree).
+var trophies := TrophyManager.new()
+## Championship match ("league" mode, `option` = the cup).
+var championship := Championship.new()
+var opponent_id := ""
+var _away_short := ""
+var _others_thread: Thread
+var _others_cancel := {"stop": false}
+var _league_done: Dictionary = {}
+## The trophies won during this screen (shown in the end panels).
+var new_trophies: Array[String] = []
 
 
 ## Chooses the child's name and role before the scene enters the tree.
@@ -119,6 +132,19 @@ func _ready() -> void:
 			first_name = String(_moment.get("first_name", first_name))
 			manager = MatchSnapshot.restore(_moment["card"]["record"]["clip"]["start"])
 			coach = EducationalFeedback.new(manager)
+	trophies.load_now()
+	championship.load_now()
+	if mode == "league":
+		var s := championship.season(option)
+		opponent_id = championship.opponent(s) if not s.is_empty() else ""
+		if opponent_id.is_empty():
+			mode = "match"
+		else:
+			_away_short = String(championship.team(option, opponent_id)["short"])
+			manager.setup(championship.match_seed(s), role, championship.sim_config_for(option, championship.child_id(), opponent_id))
+			coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
+			statistics = MatchStatistics.new()
+			_start_other_matches(championship.other_jobs(s))
 	if mode == "match":
 		manager.setup(seed, role, levels.sim_config(level_index))
 		coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
@@ -154,8 +180,26 @@ func _ready() -> void:
 		_open_card(_moment["card"])
 
 
-func _build_players() -> void:
+## The two teams; in a championship match, team 1 wears the opponent's kit.
+func _teams() -> Array[TeamData]:
 	var teams := GameData.teams()
+	if opponent_id.is_empty():
+		return teams
+	var raw: Dictionary = (GameData.read("teams.json")["teams"][1] as Dictionary).duplicate(true)
+	var other := championship.team(option, opponent_id)
+	var kit: Dictionary = raw["kit"]
+	kit.merge(other["kit"], true)
+	if not (other["kit"] as Dictionary).has("pattern"):
+		kit["pattern"] = "plain"
+	raw["kit"] = kit
+	raw["name"] = {"fr": other["name"]}
+	raw["id"] = opponent_id
+	teams[1] = TeamData.from_dict(raw)
+	return teams
+
+
+func _build_players() -> void:
+	var teams := _teams()
 	var library: AnimationLibrary = load(MangaRig.LIBRARY_PATH)
 	for clip in library.get_animation_list():
 		var animation := library.get_animation(clip)
@@ -323,7 +367,7 @@ func _set_paused(paused: bool) -> void:
 ## Level-3 correction at a stoppage: the situation from above, then back to play.
 func _open_card(data: Dictionary) -> void:
 	var colors: Array[Color] = []
-	for team in GameData.teams():
+	for team in _teams():
 		colors.append(team.kit.get("main", Color.WHITE))
 	var record: Dictionary = data["record"]
 	if not record.has("clip"):
@@ -471,13 +515,18 @@ func _finish_series() -> void:
 	elif mode == "challenge":
 		progress.finish_challenges(total)
 	progress.save_now()
+	new_trophies.append_array(trophies.on_profile(progress.profile))
 	var level_id := String(progress.difficulty.level(progress.level_index())["id"])
 	var level_name := GameData.text("modes.levels.%s" % level_id)
 	var key := "modes.level_same"
 	if not _level_change.is_empty():
 		key = "modes.level_up" if int(_level_change["to"]) > int(_level_change["from"]) else "modes.level_down"
 	controls.visible = false
-	panel.show_done(GameData.text("modes.done_title"), total, session.count() * 3, GameData.text(key) % level_name)
+	var level_text := GameData.text(key) % level_name
+	for id in new_trophies:
+		level_text += "\n" + GameData.text("trophies.new") % GameData.text("trophies.items.%s.name" % id)
+	new_trophies.clear()
+	panel.show_done(GameData.text("modes.done_title"), total, session.count() * 3, level_text)
 
 
 func _on_panel_action(action: String) -> void:
@@ -584,22 +633,99 @@ func _leave() -> void:
 	quit_requested.emit()
 
 
-## The match's statistics, kept once in the history (when long enough).
+func _away_name() -> String:
+	return _away_short if not _away_short.is_empty() else GameData.text("away_team")
+
+
+## The match's statistics, kept once in the history (when long enough), and
+## the trophies they earn.
 func record_match() -> Dictionary:
 	if statistics == null:
 		return {}
 	if _entry.is_empty():
 		var level_id := String(progress.difficulty.level(level_index)["id"])
 		_entry = MatchHistory.entry_for(statistics.summary(coach), manager.state, manager.human().team, role, level_id, first_name)
+		_entry["opponent"] = _away_name()
+		if mode == "league":
+			_entry["cup"] = option
 		# Only a match the child really played himself (not watched on autopilot).
 		if statistics.played_seconds >= statistics.t("min_match_seconds"):
+			var before := history.load_all()
+			var previous := int(before[-1].get("overall", -1)) if not before.is_empty() else -1
 			history.add(_entry)
+			new_trophies.append_array(trophies.on_match(_entry, previous))
 	return _entry
 
 
 func _show_summary(finished: bool) -> void:
 	_save_moments()
-	summary.open(record_match(), finished)
+	var entry := record_match()
+	var lines: Array[String] = []
+	if mode == "league":
+		if finished:
+			lines.append_array(finish_league())
+		else:
+			lines.append(GameData.text("league.not_counted"))
+	if not new_trophies.is_empty():
+		# A few names (the panel is small); the others are in "Ma vitrine".
+		var most := int(GameData.view("summary_trophy_names"))
+		var names: Array[String] = []
+		for id in new_trophies.slice(0, most):
+			names.append(GameData.text("trophies.items.%s.name" % id))
+		if new_trophies.size() == most + 1:
+			lines.append(GameData.text("trophies.new_more_one") % ", ".join(names))
+		elif new_trophies.size() > most:
+			lines.append(GameData.text("trophies.new_more") % [", ".join(names), new_trophies.size() - most])
+		else:
+			lines.append(GameData.text("trophies.new") % ", ".join(names))
+	summary.open(entry, finished, lines, GameData.text("league.standings") if mode == "league" else "")
+
+
+# --- Championship ---------------------------------------------------------------
+
+## Simulates the other matches of the round in a thread while the child plays.
+func _start_other_matches(jobs: Array) -> void:
+	_others_thread = Thread.new()
+	_others_thread.start(Championship.simulate_all.bind(jobs, _others_cancel))
+
+
+## Full time of a championship match: waits for the other matches, records the
+## round (and the end of the season with its trophies). Returns the lines to show.
+func finish_league() -> Array[String]:
+	if not _league_done.is_empty():
+		return _league_done["lines"]
+	var others: Array = _others_thread.wait_to_finish() if _others_thread != null else []
+	_others_thread = null
+	var me := manager.human()
+	var players := Championship.player_counts(manager.state, {0: championship.child_id(), 1: opponent_id}, me.id)
+	var c := statistics.counts
+	players["child"] = {"passes_ok": int(c["passes_ok"]), "wins": int(c["interceptions"]) + int(c["recoveries"]) + int(c["tackles"])}
+	var tactical: Dictionary = record_match().get("tactical", {})
+	var round_number := int(championship.season(option)["round"]) + 1
+	var score := [int(manager.state.score[0]), int(manager.state.score[1])]
+	var info := championship.record_round(option, score, players, tactical, others)
+	var ranks := GameData.texts("league.ranks")
+	var result := "win" if score[0] > score[1] else ("draw" if score[0] == score[1] else "loss")
+	var s := championship.season(option)
+	var rank := championship.rank_of(s, championship.child_id())
+	var first := GameData.text("league.summary_round") % [round_number,
+		GameData.text("league.results.%s" % result) % [score[0], score[1]]]
+	if bool(info["season_done"]):
+		first += "  ·  " + GameData.text("league.finished_short") % ranks[rank - 1]
+		new_trophies.append_array(trophies.on_season(option, rank, info["titles"]))
+	else:
+		first += "  ·  " + GameData.text("league.summary_rank") % ranks[rank - 1]
+	# The other results of the round are on the table screen ("Classement").
+	var lines: Array[String] = [first]
+	_league_done = {"lines": lines, "info": info}
+	return lines
+
+
+func _exit_tree() -> void:
+	if _others_thread != null:
+		_others_cancel["stop"] = true
+		_others_thread.wait_to_finish()
+		_others_thread = null
 
 
 ## Keeps the important mistakes of this match for "Revoir mes erreurs".
@@ -637,9 +763,10 @@ func _process(delta: float) -> void:
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
 	render(delta)
-	if _summary_at >= 0.0 and view_time >= _summary_at:
-		_summary_at = -1.0
-		_show_summary(true)
+	if _summary_in >= 0.0:
+		_summary_in -= delta
+		if _summary_in < 0.0:
+			_show_summary(true)
 
 
 func _process_replay(delta: float) -> void:
@@ -721,8 +848,8 @@ func _collect_actions() -> void:
 			_show_banner(GameData.text("full_time"), float(e["t"]))
 			if replay == null:
 				_save_moments()
-				if statistics != null and statistics.played_seconds >= statistics.t("min_match_seconds"):
-					_summary_at = float(e["t"]) + 2.5
+				if statistics != null and (mode == "league" or statistics.played_seconds >= statistics.t("min_match_seconds")):
+					_summary_in = GameData.view("summary_delay")
 
 
 func _show_banner(text: String, at: float) -> void:
@@ -736,7 +863,7 @@ func _update_hud() -> void:
 	var minutes := int(state.clock) / 60
 	var seconds := int(state.clock) % 60
 	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [GameData.text("home_team"), state.score[0], state.score[1],
-		GameData.text("away_team"), minutes, seconds]
+		_away_name(), minutes, seconds]
 	if session != null:
 		_score_label.text = GameData.text("modes.situation_of") % [mini(session.index + 1, session.count()), session.count()]
 	_score_label.size.x = get_viewport().get_visible_rect().size.x

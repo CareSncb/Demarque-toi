@@ -14,6 +14,8 @@ func before_each() -> void:
 
 func _screen(child_role: String, screen_mode: String, screen_option: String, match_seed: int) -> MatchScreen:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.trophies.path = "user://test_view_trophies.json"
+	screen.championship.path = "user://test_view_league.json"
 	screen.configure("Léa", child_role, match_seed)
 	screen.configure_mode(screen_mode, screen_option)
 	screen.save.path = PROFILE

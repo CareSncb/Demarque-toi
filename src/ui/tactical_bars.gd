@@ -4,7 +4,7 @@ extends Control
 ## and the difference with an earlier match when one is given. A score of -1
 ## (not enough seen) shows "—" and no bar.
 
-const ROW := 32.0
+const ROW := 29.0
 const LOW := Color("#ef5350")
 const MID := Color("#ffb300")
 const HIGH := Color("#43a047")

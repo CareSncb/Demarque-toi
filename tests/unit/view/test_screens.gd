@@ -4,6 +4,8 @@ extends "res://tests/unit/unit_test.gd"
 
 func test_match_screen_builds_and_follows_the_simulation() -> void:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.trophies.path = "user://test_view_trophies.json"
+	screen.championship.path = "user://test_view_league.json"
 	screen.configure("Léa", "FWD", 4)
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
@@ -25,6 +27,8 @@ func test_match_screen_builds_and_follows_the_simulation() -> void:
 
 func test_the_coach_draws_its_corrections_on_the_pitch() -> void:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.trophies.path = "user://test_view_trophies.json"
+	screen.championship.path = "user://test_view_league.json"
 	screen.configure("Léa", "LEFT", 4)
 	tree.root.add_child(screen)
 	var ideal := Vector2(3.0, -6.0)
@@ -46,6 +50,8 @@ func test_the_coach_draws_its_corrections_on_the_pitch() -> void:
 
 func test_the_card_pauses_the_game_until_understood() -> void:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.trophies.path = "user://test_view_trophies.json"
+	screen.championship.path = "user://test_view_league.json"
 	screen.configure("Léa", "LEFT", 4)
 	tree.root.add_child(screen)
 	var record := {"kind": "position", "code": "man_free", "level": 3,
@@ -62,6 +68,8 @@ func test_the_card_pauses_the_game_until_understood() -> void:
 
 func test_the_card_moment_can_be_replayed_while_the_match_waits() -> void:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.trophies.path = "user://test_view_trophies.json"
+	screen.championship.path = "user://test_view_league.json"
 	screen.configure("Léa", "LEFT", 11)
 	tree.root.add_child(screen)
 	var dt := screen.manager.cfg.t("fixed_dt")

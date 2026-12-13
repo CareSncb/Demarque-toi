@@ -2,8 +2,9 @@ class_name HomeScreen
 extends Control
 ## Portrait home screen: first name, starting position on a mini pitch with
 ## what that position must do, the child's level, and the modes:
-## MATCH AMICAL (big button), Apprendre (lessons in order), S'entraîner (themes),
-## Défis (decide quickly) and Revoir mes erreurs (moments of past matches).
+## MATCH AMICAL and CHAMPIONNAT (big buttons), Apprendre (lessons in order),
+## S'entraîner (themes), Défis (decide quickly), Mes erreurs (moments of past
+## matches), Mes progrès and Ma vitrine.
 
 ## Emitted with the profile when the child starts a friendly match.
 signal play_requested(first_name: String, role: String)
@@ -12,6 +13,10 @@ signal play_requested(first_name: String, role: String)
 signal mode_requested(first_name: String, role: String, mode: String, option: String)
 ## Emitted when the child opens "Mes progrès".
 signal progress_requested
+## Emitted when the child opens the championship.
+signal championship_requested(first_name: String, role: String)
+## Emitted when the child opens "Ma vitrine".
+signal showcase_requested
 
 var save := SaveSystem.new()
 var moments := MomentStore.new()
@@ -22,6 +27,8 @@ var role_job: Label
 var level_label: Label
 var play_button: Button
 var progress_button: Button
+var championship_button: Button
+var showcase_button: Button
 ## The mode buttons by mode: "learn", "train", "challenge", "moments".
 var mode_buttons: Dictionary = {}
 ## The list shown over the home screen (lessons, themes or moments).
@@ -83,9 +90,19 @@ func _ready() -> void:
 	column.add_child(role_job)
 	level_label = _label("", 17, Color("#bfe8c8"))
 	column.add_child(level_label)
-	play_button = _button(GameData.text("modes.friendly"), Color("#ffd23f"), Color("#1a1a1a"), 62, 30)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	column.add_child(top)
+	play_button = _button(GameData.text("modes.friendly"), Color("#ffd23f"), Color("#1a1a1a"), 62, 19)
+	play_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	play_button.pressed.connect(_on_play)
-	column.add_child(play_button)
+	top.add_child(play_button)
+	championship_button = _button(GameData.text("league.title").to_upper(), Color("#e2453c"), Color.WHITE, 62, 19)
+	championship_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	championship_button.pressed.connect(func() -> void:
+		_remember()
+		championship_requested.emit(name_edit.text.strip_edges(), picker.selected))
+	top.add_child(championship_button)
 	# Two rows of two buttons of the same width.
 	var row: HBoxContainer
 	var entries: Array = [["learn", Color("#2f7de1")], ["train", Color("#2fbf71")],
@@ -101,11 +118,21 @@ func _ready() -> void:
 		button.pressed.connect(_on_mode.bind(mode))
 		row.add_child(button)
 		mode_buttons[mode] = button
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 10)
+	column.add_child(bottom)
 	progress_button = _button(GameData.text("stats.progress"), Color("#ffffff"), Color("#14431f"), 50, 19)
+	progress_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	progress_button.pressed.connect(func() -> void:
 		_remember()
 		progress_requested.emit())
-	column.add_child(progress_button)
+	bottom.add_child(progress_button)
+	showcase_button = _button(GameData.text("trophies.title"), Color("#ffffff"), Color("#14431f"), 50, 19)
+	showcase_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	showcase_button.pressed.connect(func() -> void:
+		_remember()
+		showcase_requested.emit())
+	bottom.add_child(showcase_button)
 	_build_list_layer()
 
 	var profile := save.load_profile()

@@ -43,9 +43,9 @@ lit l'état et ne décide de rien. Avantages :
 | ReplaySession | `src/analysis/replay_session.gd` | Revoir (ralenti), la solution (le coach conduit le joueur), rejouer (l'enfant rejoue, avec résultat) | 4 ✔ |
 | SituationGenerator, SituationJudge | `src/modes/` | 18 situations (A–E, pressing, ballon libre, gardien) construites à partir des places de l'IA, puis jouées librement ; 0 à 3 étoiles d'après le placement, l'objectif et les erreurs | 5 ✔ |
 | Difficulty, ProgressionManager | `src/modes/` | 5 niveaux (adversaires, vitesse du jeu, délai du coach, temps des défis) adaptés aux derniers résultats ; leçons ouvertes dans l'ordre | 5 ✔ |
-| ExerciseSession, ExercisePanel, MomentStore | `src/modes/`, `src/ui/`, `src/core/` | Modes Apprendre, S'entraîner, Défis, Mes erreurs (erreurs gardées sur le téléphone) ; panneaux objectif, étoiles, fin | 5 ✔ (Championnat : 7) |
+| ExerciseSession, ExercisePanel, MomentStore | `src/modes/`, `src/ui/`, `src/core/` | Modes Apprendre, S'entraîner, Défis, Mes erreurs (erreurs gardées sur le téléphone) ; panneaux objectif, étoiles, fin | 5 ✔ (Championnat : 7 ✔) |
 | MatchStatistics, MatchHistory | `src/stats/` | Statistiques et score tactique tirés du journal d'événements (seulement quand l'enfant joue), historique des 100 derniers matchs ; écrans fin de match et « Mes progrès » | 6 ✔ |
-| TrophyManager | `src/progress/` | Trophées, médailles, badges, titres, championnat | 7 |
+| TrophyManager, Championship | `src/modes/`, `src/ui/` | Trophées, médailles, badges, titres tirés des vrais résultats ; vitrine ; 3 coupes de 6 équipes dont les autres matchs sont simulés IA contre IA, classement, titres | 7 ✔ |
 | ParentDashboard + SaveSystem | `src/parent/` | PIN modifiable, cartes, erreurs à revoir, bilan, sauvegarde locale versionnée | 8 |
 | Audio | `src/audio/` | Ambiance, ballon, sifflet, voix des corrections | 9 |
 

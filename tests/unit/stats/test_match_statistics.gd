@@ -5,10 +5,11 @@ extends "res://tests/unit/unit_test.gd"
 const HISTORY := "user://test_stats_history.json"
 const PROFILE := "user://test_stats_profile.json"
 const MOMENTS := "user://test_stats_moments.dat"
+const TROPHIES := "user://test_stats_trophies.json"
 
 
 func before_each() -> void:
-	for path: String in [HISTORY, PROFILE, MOMENTS]:
+	for path: String in [HISTORY, PROFILE, MOMENTS, TROPHIES]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
@@ -146,6 +147,7 @@ func test_the_end_of_a_match_shows_the_statistics_and_keeps_them() -> void:
 	screen.save.path = PROFILE
 	screen.moments.path = MOMENTS
 	screen.history.path = HISTORY
+	screen.trophies.path = TROPHIES
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
 	screen.follow_team = true
@@ -163,6 +165,7 @@ func test_the_end_of_a_match_shows_the_statistics_and_keeps_them() -> void:
 	screen.save.path = PROFILE
 	screen.moments.path = MOMENTS
 	screen.history.path = HISTORY
+	screen.trophies.path = TROPHIES
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
 	screen.follow_team = true

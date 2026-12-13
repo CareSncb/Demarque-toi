@@ -14,6 +14,9 @@ var _title: Label
 var _score: Label
 var _grid: GridContainer
 var _overall: Label
+var _note: Label
+## Lines under the score (championship results, new trophies): tests read it.
+var extra: Label
 
 
 func _ready() -> void:
@@ -30,7 +33,7 @@ func _ready() -> void:
 	style.set_corner_radius_all(26)
 	style.border_color = Color("#2f7de1")
 	style.set_border_width_all(6)
-	style.set_content_margin_all(14)
+	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
 	centre.add_child(panel)
 	var column := VBoxContainer.new()
@@ -56,17 +59,31 @@ func _ready() -> void:
 	right.custom_minimum_size = Vector2(380, 0)
 	right.add_theme_constant_override("separation", 4)
 	row.add_child(right)
-	right.add_child(_label(20, Color("#8b5cf6"), GameData.text("stats.tactical_title")))
+	# Title of the right side, with the overall score when there is one.
+	_overall = _label(19, Color("#8b5cf6"), GameData.text("stats.tactical_title"))
+	right.add_child(_overall)
 	bars = TacticalBars.new()
 	bars.custom_minimum_size = Vector2(380, TacticalBars.ROW * 6)
 	right.add_child(bars)
-	_overall = _label(19, Color("#1b2a3a"))
-	right.add_child(_overall)
-	right.add_child(_label(13, Color("#5a6b7c"), GameData.text("stats.not_enough_note")))
+	_note = _label(13, Color("#5a6b7c"), GameData.text("stats.not_enough_note"))
+	right.add_child(_note)
+	# Bottom, full width: championship results and new trophies, then the button.
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 16)
+	column.add_child(bottom)
+	extra = _label(13, Color("#1b2a3a"))
+	extra.add_theme_constant_override("line_spacing", -2)
+	extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	extra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Left and right columns (330 + 22 + 380) minus the button: the panel keeps its width.
+	extra.custom_minimum_size = Vector2(490, 0)
+	extra.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bottom.add_child(extra)
 	home_button = Button.new()
 	home_button.text = GameData.text("stats.home")
 	home_button.custom_minimum_size = Vector2(220, 46)
-	home_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	home_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	home_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	home_button.add_theme_font_size_override("font_size", 21)
 	home_button.focus_mode = Control.FOCUS_NONE
 	for state_name: String in ["normal", "hover", "pressed"]:
@@ -77,7 +94,7 @@ func _ready() -> void:
 	for color_name: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 		home_button.add_theme_color_override(color_name, Color("#1b2a3a"))
 	home_button.pressed.connect(func() -> void: home_pressed.emit())
-	right.add_child(home_button)
+	bottom.add_child(home_button)
 
 
 func _process(_delta: float) -> void:
@@ -95,11 +112,14 @@ func _label(font_size: int, font_color: Color, text: String = "") -> Label:
 
 
 ## Shows a history entry (MatchHistory.entry_for). `finished`: the match went
-## to the end (otherwise it was left early).
-func open(entry: Dictionary, finished: bool) -> void:
+## to the end (otherwise it was left early). `lines`: championship results and
+## new trophies; `button_text`: the button's text ("" = Accueil).
+func open(entry: Dictionary, finished: bool, lines: Array[String] = [], button_text: String = "") -> void:
+	extra.text = "\n".join(lines)
+	home_button.text = button_text if not button_text.is_empty() else GameData.text("stats.home")
 	_title.text = GameData.text("stats.title_end" if finished else "stats.title_left")
 	var score: Array = entry["score"]
-	_score.text = "%s  ·  %s" % [GameData.text("stats.score_line") % [int(score[0]), int(score[1])],
+	_score.text = "%s  ·  %s" % [GameData.text("stats.score_line") % [int(score[0]), int(score[1]), String(entry.get("opponent", GameData.text("away_team")))],
 		GameData.text("stats.played") % roundi(float(entry["played_seconds"]) / 60.0)]
 	var c: Dictionary = entry["counts"]
 	var k: Dictionary = entry["coach"]
@@ -123,12 +143,12 @@ func open(entry: Dictionary, finished: bool) -> void:
 		child.queue_free()
 	for key: String in ["zone", "passes", "controls", "dribbles", "shots", "interceptions", "recoveries",
 			"runs", "good_moves", "position_errors", "decision_errors"]:
-		_grid.add_child(_label(14, Color("#1b2a3a"), GameData.text("stats.counts.%s" % key)))
-		var value := _label(14, Color("#2f7de1"), shown[key])
+		_grid.add_child(_label(13, Color("#1b2a3a"), GameData.text("stats.counts.%s" % key)))
+		var value := _label(13, Color("#2f7de1"), shown[key])
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_grid.add_child(value)
 	bars.show_scores(entry["tactical"])
 	var overall := int(entry["overall"])
-	_overall.text = GameData.text("stats.overall") % overall if overall >= 0 else ""
+	_overall.text = GameData.text("stats.overall") % overall if overall >= 0 else GameData.text("stats.tactical_title")
 	visible = true
 	get_tree().paused = true

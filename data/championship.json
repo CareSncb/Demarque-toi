@@ -1,0 +1,66 @@
+{
+  "_note": "Étape 7 : les championnats. Chaque coupe a 5 équipes adverses ; les 6 équipes se rencontrent une fois (5 journées). Les matchs des autres équipes sont vraiment simulés (IA contre IA). skill et speed : niveau et vitesse des joueurs de l'équipe (comme team_skill/team_speed de sim_tuning.json). half_seconds : durée d'une mi-temps de championnat, courte pour que les séances restent courtes.",
+
+  "half_seconds": 180.0,
+  "points": {"win": 3, "draw": 1, "loss": 0},
+  "podium": 3,
+  "unlock_rank": 3,
+  "child_team": {"id": "bleus", "skill": 0.6, "speed": 1.0},
+
+  "titles": {
+    "placement_average": 80,
+    "team_average": 80,
+    "min_matches_played": 3
+  },
+
+  "cups": [
+    {
+      "id": "bronze",
+      "color": "#cd7f32",
+      "teams": [
+        {"id": "renards", "name": "Les Renards", "short": "RENARDS", "skill": 0.36, "speed": 0.86,
+         "kit": {"main": "#f08a24", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#f08a24"}},
+        {"id": "abeilles", "name": "Les Abeilles", "short": "ABEILLES", "skill": 0.4, "speed": 0.88,
+         "kit": {"main": "#f5c518", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#f5c518", "pattern": "stripes"}},
+        {"id": "hiboux", "name": "Les Hiboux", "short": "HIBOUX", "skill": 0.44, "speed": 0.9,
+         "kit": {"main": "#7e57c2", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#7e57c2"}},
+        {"id": "ecureuils", "name": "Les Écureuils", "short": "ÉCUREUILS", "skill": 0.48, "speed": 0.92,
+         "kit": {"main": "#c0392b", "secondary": "#ffffff", "shorts": "#c0392b", "socks": "#ffffff"}},
+        {"id": "pingouins", "name": "Les Pingouins", "short": "PINGOUINS", "skill": 0.52, "speed": 0.94,
+         "kit": {"main": "#2b2b2b", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#2b2b2b"}}
+      ]
+    },
+    {
+      "id": "argent",
+      "color": "#b0bec5",
+      "teams": [
+        {"id": "dauphins", "name": "Les Dauphins", "short": "DAUPHINS", "skill": 0.48, "speed": 0.92,
+         "kit": {"main": "#1abc9c", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#1abc9c"}},
+        {"id": "zebres", "name": "Les Zèbres", "short": "ZÈBRES", "skill": 0.52, "speed": 0.94,
+         "kit": {"main": "#f5f5f5", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#f5f5f5", "pattern": "stripes"}},
+        {"id": "lions", "name": "Les Lions", "short": "LIONS", "skill": 0.56, "speed": 0.96,
+         "kit": {"main": "#e0a800", "secondary": "#6d4c41", "shorts": "#6d4c41", "socks": "#e0a800"}},
+        {"id": "faucons", "name": "Les Faucons", "short": "FAUCONS", "skill": 0.6, "speed": 0.98,
+         "kit": {"main": "#e84393", "secondary": "#ffffff", "shorts": "#e84393", "socks": "#ffffff"}},
+        {"id": "loups", "name": "Les Loups", "short": "LOUPS", "skill": 0.64, "speed": 1.0,
+         "kit": {"main": "#7f8c8d", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#7f8c8d"}}
+      ]
+    },
+    {
+      "id": "or",
+      "color": "#ffd23f",
+      "teams": [
+        {"id": "ours", "name": "Les Ours", "short": "OURS", "skill": 0.6, "speed": 0.97,
+         "kit": {"main": "#27ae60", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#27ae60", "keeper": "#f2c230"}},
+        {"id": "requins", "name": "Les Requins", "short": "REQUINS", "skill": 0.63, "speed": 0.99,
+         "kit": {"main": "#34495e", "secondary": "#ffffff", "shorts": "#34495e", "socks": "#ffffff"}},
+        {"id": "pantheres", "name": "Les Panthères", "short": "PANTHÈRES", "skill": 0.66, "speed": 1.0,
+         "kit": {"main": "#e84393", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#e84393"}},
+        {"id": "aigles", "name": "Les Aigles", "short": "AIGLES", "skill": 0.69, "speed": 1.02,
+         "kit": {"main": "#d63031", "secondary": "#ffd23f", "shorts": "#ffffff", "socks": "#d63031"}},
+        {"id": "tigres", "name": "Les Tigres", "short": "TIGRES", "skill": 0.72, "speed": 1.04,
+         "kit": {"main": "#ff7a00", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#ff7a00", "pattern": "stripes"}}
+      ]
+    }
+  ]
+}
