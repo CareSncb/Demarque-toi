@@ -5,6 +5,7 @@ extends Node
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
+##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
 ## Performance: -- --screen=match --measure=<seconds> (add --disable-vsync before --)
 
 const MATCH_SCENE := preload("res://src/view/match_screen.tscn")
@@ -115,6 +116,39 @@ func _measure(seconds: float) -> void:
 	get_tree().quit()
 
 
+func _play_until_coach(match_screen: MatchScreen, wanted: String, after: float) -> void:
+	var seen := {"hit": false}
+	var coach := match_screen.coach
+	match wanted:
+		"hint":
+			coach.hint_changed.connect(func(h: Dictionary) -> void:
+				if not h.is_empty(): seen["hit"] = true)
+		"card":
+			coach.card_requested.connect(func(_c: Dictionary) -> void: seen["hit"] = true)
+		_:
+			coach.message.connect(func(_text: String, _level: int, kind: String) -> void:
+				if kind == wanted: seen["hit"] = true)
+	if _args.has("still"):
+		match_screen.manager.controller.active = true
+	var dt := match_screen.manager.cfg.t("fixed_dt")
+	var hit_at := -1.0
+	for i in int(600.0 / dt):
+		if hit_at < 0.0 and seen["hit"]:
+			hit_at = match_screen.manager.state.clock
+			print("coach ", wanted, " at ", hit_at)
+			if wanted == "card":
+				break
+		if hit_at >= 0.0:
+			# Last moments in real time so the circle and the message fade in.
+			await get_tree().process_frame
+			if match_screen.manager.state.clock >= hit_at + after:
+				break
+			continue
+		match_screen._process(dt)
+		if i % 30 == 0:
+			await get_tree().process_frame
+
+
 ## Plays `seconds` of simulated time (match), waits for the frame, saves a PNG.
 func _capture() -> void:
 	var seconds := float(_args.get("seconds", "0"))
@@ -162,6 +196,10 @@ func _capture() -> void:
 	if match_screen != null and _args.has("until"):
 		# Freeze this exact moment (animations included) for the picture.
 		get_tree().paused = true
+	# --until_coach=hint|explain|praise|card: play on (child standing still when
+	# --still=1) until the coach shows that, then `after` seconds more.
+	if match_screen != null and _args.has("until_coach"):
+		await _play_until_coach(match_screen, String(_args["until_coach"]), float(_args.get("after", "0.4")))
 	if match_screen != null and _args.has("pause"):
 		match_screen._set_paused(true)
 	for _i in 6:

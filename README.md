@@ -7,9 +7,10 @@ lui montre où il aurait dû être, avec des mots simples.
 
 ## État
 
-**Étape 2 sur 9 terminée** : le match en 3D, en paysage, avec dix personnages animés
-branchés sur la simulation, le contrôle tactile du joueur de l'enfant et un écran
-d'accueil en portrait (prénom, choix du poste). Voir
+**Étape 3 sur 9 terminée** : le coach analyse le placement et les décisions de l'enfant
+pendant le match, montre la bonne place au sol (cercle et flèche), l'explique en
+une phrase simple, et affiche une carte « Regarde bien » au prochain arrêt de jeu quand
+l'erreur a coûté à l'équipe. Voir [docs/etape3-analyse.md](docs/etape3-analyse.md),
 [docs/etape2-match-3d.md](docs/etape2-match-3d.md),
 [docs/etape1-simulation.md](docs/etape1-simulation.md) et le plan dans
 [docs/architecture.md](docs/architecture.md).
@@ -43,6 +44,8 @@ Captures (preuves visuelles) :
 <Godot console> --path . -- --screen=home --capture=<fichier.png>
 <Godot console> --path . -- --screen=match --capture=<fichier.png> --seconds=6 --seed=11 --role=LEFT
 <Godot console> --path . -- --screen=match --capture=<fichier.png> --until=shot --after=0 --close_up=1 --seed=11
+<Godot console> --path . -- --screen=match --capture=<fichier.png> --until_coach=hint --still=1 --after=0.8 --seed=5
+<Godot console> --path . -- --screen=match --capture=<fichier.png> --until_coach=card --still=1 --seed=11
 ```
 
 Performance : `<Godot console> --path . --disable-vsync -- --screen=match --measure=6 --seed=11`.
@@ -50,8 +53,9 @@ Performance : `<Godot console> --path . --disable-vsync -- --screen=match --meas
 ## Organisation
 
 - `src/sim/` — la simulation, indépendante de tout affichage.
-- `src/view/` — le match en 3D (terrain, personnages, caméra, contrôles tactiles).
-- `src/ui/` — les menus (accueil, choix du poste).
+- `src/analysis/` — le coach : situations, placement, décisions, rythme des corrections (sans affichage).
+- `src/view/` — le match en 3D (terrain, personnages, caméra, contrôles tactiles, cercle du coach).
+- `src/ui/` — les menus (accueil, choix du poste), le message et la carte du coach.
 - `src/core/` — données, sauvegarde, orientation de l'écran.
 - `src/characters/`, `src/shaders/`, `assets/` — personnages 3D et polices (licences dans les dossiers).
 - `src/debug/` — la vue de dessus de contrôle.

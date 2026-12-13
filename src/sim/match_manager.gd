@@ -105,7 +105,9 @@ func step(dt: float) -> void:
 
 func _think(_dt: float) -> void:
 	for p in state.players:
-		if p.is_human and controller.active:
+		# The child takes over again once he has the ball: walking to a restart
+		# spot is automatic, or the match would wait for him forever.
+		if p.is_human and controller.active and p.job != "take":
 			_drive_human(p)
 			continue
 		if p.think_timer > 0.0:

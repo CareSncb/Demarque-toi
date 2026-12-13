@@ -29,35 +29,57 @@ func think(p: SimPlayer, brain: TeamBrain) -> void:
 	match p.job:
 		"carry":
 			_carry(p)
+		"press":
+			_press(p)
+		_:
+			var aim := target_for(p, brain, p.target)
+			if not aim.is_empty():
+				_go(p, aim["point"], aim["sprint"])
+
+
+## Where a player doing `p.job` should go, without moving him: {point, sprint}
+## ({} for the carrier). Shared by the AI and by PositionAnalyzer, so the place
+## recommended to the child is exactly the one an AI teammate would take.
+## `current` is the previous target (small bonus against twitching).
+func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
+	match p.job:
+		"carry":
+			return {}
 		"support":
 			var from := state.ball.pos
 			var c := state.carrier()
 			if c != null:
 				from = c.pos
 			var home := engine.anchor(p, "attack")
-			var best := engine.best_support_point(p, from, home, p.target)
-			_go(p, best["point"], false)
+			var best := engine.best_support_point(p, from, home, current)
+			return {"point": best["point"], "sprint": false}
 		"run":
 			var run := engine.run_point(p, state.ball.pos)
-			_go(p, run.get("point", engine.anchor(p, "attack")), true)
+			return {"point": run.get("point", engine.anchor(p, "attack")), "sprint": true}
 		"press":
-			_press(p)
+			var c1 := state.carrier()
+			if c1 == null:
+				return {"point": p.pos, "sprint": false}
+			var goal1 := state.own_goal(p.team)
+			return {"point": c1.pos + (goal1 - c1.pos).normalized() * cfg.t("press_distance"), "sprint": true}
 		"cover":
 			var c2 := state.carrier()
-			if c2 != null:
-				var goal := state.own_goal(p.team)
-				var spot := c2.pos + (goal - c2.pos).normalized() * cfg.t("cover_distance")
-				_go(p, engine.clamp_to_pitch(spot, 0.5), false)
+			if c2 == null:
+				return {}
+			var goal := state.own_goal(p.team)
+			var spot := c2.pos + (goal - c2.pos).normalized() * cfg.t("cover_distance")
+			return {"point": engine.clamp_to_pitch(spot, 0.5), "sprint": false}
 		"mark":
-			_mark(p)
+			return {"point": mark_spot(p), "sprint": false}
 		"chase", "receive":
-			_go(p, engine.intercept(p)["point"], true)
+			return {"point": engine.intercept(p)["point"], "sprint": true}
 		"keeper":
-			_keeper(p)
+			return keeper_target(p)
 		"take":
-			_take(p)
-		_:
-			_go(p, engine.anchor(p, brain.shape_phase()), false)
+			var spot2: Vector2 = state.restart.get("spot", state.ball.pos)
+			var toward := (state.opp_goal(p.team) - spot2).normalized()
+			return {"point": spot2 - toward * 0.4, "sprint": true}
+	return {"point": engine.anchor(p, brain.shape_phase()), "sprint": false}
 
 
 ## Runs to `point`: sprint when asked or far, jog when close.
@@ -77,8 +99,7 @@ func _press(p: SimPlayer) -> void:
 	if c == null:
 		return
 	var goal := state.own_goal(p.team)
-	var spot := c.pos + (goal - c.pos).normalized() * cfg.t("press_distance")
-	_go(p, spot, true)
+	_go(p, target_for(p, null, p.target)["point"], true)
 	var close := p.pos.distance_to(c.pos) < cfg.t("press_distance") + 1.0
 	if close and p.tackle_cooldown <= 0.0 and p.stun <= 0.0 and cfg.flag("standing_tackles"):
 		# Step in when the ball is away from the carrier's body, or the carrier
@@ -92,23 +113,25 @@ func _press(p: SimPlayer) -> void:
 			_go(p, state.ball.pos, true)
 
 
-func _mark(p: SimPlayer) -> void:
+## Marking spot: goal-side of the man, shaded toward the ball to cut the pass
+## lane; drifts back to the zone when the man is far from the ball.
+func mark_spot(p: SimPlayer) -> Vector2:
 	var o := state.player(p.mark_id)
 	if o == null:
-		_go(p, engine.anchor(p, "defend"), false)
-		return
+		return engine.anchor(p, "defend")
 	var goal := state.own_goal(p.team)
 	var spot := o.pos + (goal - o.pos).normalized() * cfg.t("mark_distance")
-	# Shade toward the ball to cut the pass lane.
 	spot += (state.ball.pos - spot).normalized() * 0.6
 	var release := cfg.t("mark_release_distance")
 	var far := o.pos.distance_to(state.ball.pos)
 	if far > release:
 		spot = spot.lerp(engine.anchor(p, "defend"), clampf((far - release) / 8.0, 0.0, 0.7))
-	_go(p, engine.clamp_to_pitch(spot, 0.5), false)
+	return engine.clamp_to_pitch(spot, 0.5)
 
 
-func _keeper(p: SimPlayer) -> void:
+## Keeper spot: on the line in front of a shot coming in, else on the line
+## between ball and goal centre, further out as the ball comes closer.
+func keeper_target(p: SimPlayer) -> Dictionary:
 	var goal := state.own_goal(p.team)
 	var sign := state.attack_sign(p.team)
 	var ball := state.ball
@@ -118,17 +141,10 @@ func _keeper(p: SimPlayer) -> void:
 		var cross := ball.pos.y + ball.vel.y * time
 		if time > 0.0 and time < 2.5 and absf(cross) < cfg.goal_width * 0.5 + 1.0:
 			var half_goal := cfg.goal_width * 0.5
-			_go(p, Vector2(goal.x + sign * 0.4, clampf(cross, -half_goal, half_goal)), true)
-			return
+			return {"point": Vector2(goal.x + sign * 0.4, clampf(cross, -half_goal, half_goal)), "sprint": true}
 	var to_ball := ball.pos - goal
 	var depth := clampf(to_ball.length() * 0.15, 0.6, 2.5)
-	_go(p, goal + to_ball.normalized() * depth, false)
-
-
-func _take(p: SimPlayer) -> void:
-	var spot: Vector2 = state.restart.get("spot", state.ball.pos)
-	var toward := (state.opp_goal(p.team) - spot).normalized()
-	_go(p, spot - toward * 0.4, true)
+	return {"point": goal + to_ball.normalized() * depth, "sprint": false}
 
 
 func _carry(p: SimPlayer) -> void:
@@ -149,6 +165,23 @@ func _carry(p: SimPlayer) -> void:
 
 ## Scores every option of the carrier and applies the best one.
 func decide_on_ball(p: SimPlayer) -> void:
+	var options := score_options(p)
+	var noise := cfg.t("decision_noise") * (1.2 - p.skill)
+	var best: Dictionary = options[0]
+	var best_value := -INF
+	for option in options:
+		var judged: float = option["value"] + state.rng.randfn(0.0, noise)
+		if judged > best_value:
+			best_value = judged
+			best = option
+	last_choice[p.id] = {"kind": best["kind"], "value": best["value"], "options": options.size()}
+	_apply(p, best)
+
+
+## Every option of the carrier `p` with its value, without noise and without
+## acting: shot {aim}, pass {to, success}, dribble {dir}, hold. Shared with
+## DecisionAnalyzer, which compares the child's choice with these options.
+func score_options(p: SimPlayer) -> Array[Dictionary]:
 	var team := p.team
 	var options: Array[Dictionary] = []
 	var here := engine.threat(p.pos, team)
@@ -188,16 +221,7 @@ func decide_on_ball(p: SimPlayer) -> void:
 		options.append({"kind": "hold", "value": cfg.t("w_hold") - pressure * 0.35})
 	if options.is_empty():
 		options.append({"kind": "hold", "value": 0.0})
-	var noise := cfg.t("decision_noise") * (1.2 - p.skill)
-	var best: Dictionary = options[0]
-	var best_value := -INF
-	for option in options:
-		var judged: float = option["value"] + state.rng.randfn(0.0, noise)
-		if judged > best_value:
-			best_value = judged
-			best = option
-	last_choice[p.id] = {"kind": best["kind"], "value": best["value"], "options": options.size()}
-	_apply(p, best)
+	return options
 
 
 func _apply(p: SimPlayer, choice: Dictionary) -> void:

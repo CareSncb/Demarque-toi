@@ -33,9 +33,11 @@ lit l'état et ne décide de rien. Avantages :
 | MatchScreen | `src/view/match_screen.gd` | Écran du match : terrain, joueurs, anneau, score, pause | 2 ✔ |
 | HomeScreen + PositionPicker | `src/ui/` | Accueil portrait : prénom, choix du poste sur un mini-terrain | 2 ✔ |
 | SaveSystem (profil) | `src/core/save_system.gd` | Sauvegarde locale versionnée, écrite dans un fichier temporaire puis renommée | 2 ✔ (profil) / 8 (complet) |
-| PositionAnalyzer | `src/analysis/` | Zone et position idéales de l'enfant, calculées par `TacticalEngine.best_support_point` et les rôles de `TeamBrain` | 3 |
-| DecisionAnalyzer | `src/analysis/` | Compare le choix de l'enfant aux options notées ; distingue erreur et risque défendable | 3 |
-| EducationalFeedback | `src/analysis/` | 3 niveaux, rythme adapté (ballon arrêté), cercle au sol, flèche, phrase, voix | 3 |
+| SituationReader | `src/analysis/situation_reader.gd` | Nomme la situation vécue par l'enfant (A construction, B ballon perdu, C copain qui attaque, D contre-attaque, E défense, ballon libre) | 3 ✔ |
+| PositionAnalyzer | `src/analysis/position_analyzer.gd` | Place idéale = la cible qu'un coéquipier IA prendrait pour la même mission (`AIPlayerController.target_for`) ; jugement par la valeur tactique, autres choix valables acceptés | 3 ✔ |
+| DecisionAnalyzer | `src/analysis/decision_analyzer.gd` | Compare le choix avec ballon aux options notées par l'IA (`score_options`) ; un risque qui passe n'est pas une erreur | 3 ✔ |
+| EducationalFeedback | `src/analysis/educational_feedback.gd` | Le coach : délai de réaction, 3 niveaux, rythme, félicitations, journal des erreurs avec positions | 3 ✔ (voix : 9) |
+| CoachMarker, CoachBubble, CoachCard, SituationDiagram | `src/view/`, `src/ui/` | Cercle et flèche au sol, message en bas, carte « Regarde bien » vue de dessus au prochain arrêt de jeu | 3 ✔ |
 | ReplayBuffer | `src/analysis/` | Instantanés 10 fois par seconde ; revoir et rejouer une situation | 4 |
 | Situations + ProgressionManager | `src/modes/` | Situations A–E générées, 5 niveaux adaptatifs, modes de jeu | 5 |
 | MatchStatistics | `src/stats/` | Statistiques et score tactique tirés du journal d'événements | 6 |
@@ -59,7 +61,18 @@ La valeur d'un appui combine, avec des poids réglables :
 - l'avancée vers le but et le danger créé ;
 - les pénalités : être trop près d'un coéquipier (même zone), coller la ligne de touche, trop s'éloigner de son poste.
 
-Chaque partie est gardée : l'étape 3 s'en servira pour dire **pourquoi** une place est meilleure.
+Chaque partie est gardée : l'analyse s'en sert pour dire **pourquoi** une place est meilleure (caché derrière un adversaire, même zone qu'un copain, trop près, trop loin…).
+
+## L'analyse de l'enfant (étape 3)
+
+- **Même cerveau que l'IA.** `TeamBrain` donne à l'enfant la mission dont l'équipe a besoin (presser, couvrir, marquer, se démarquer, faire un appel, garder sa zone, aller au ballon). La place recommandée est celle qu'un coéquipier IA prendrait : elle bouge avec le ballon, les copains et les adversaires. Aucune coordonnée fixe.
+- **Juger la valeur, pas la distance.** En attaque on compare la valeur de sa place (ligne de passe, espace, distance, progression, copains trop près) à celle de la meilleure place. Une autre place presque aussi bonne n'est pas une erreur. Seule exception : être caché derrière un adversaire alors qu'une place visible existe.
+- **Les autres choix valables sont acceptés** : un appel en profondeur au lieu d'un soutien, marquer un autre adversaire dangereux que personne ne marque, couvrir quand un copain presse déjà, courir vers la bonne place.
+- **Le temps de réagir.** Après chaque changement de situation (ballon gagné, perdu, libre), l'enfant a `reaction_allowance` secondes, puis chaque erreur a son propre délai (`grace`). Ce temps n'est compté ni en bien ni en mal.
+- **Erreur ou risque.** Une passe dans une ligne fermée n'est une erreur que si une passe sûre et meilleure existait ET qu'elle est interceptée. Si elle passe, c'est un risque réussi (compté, sans reproche).
+- **Niveau 3 = conséquence réelle.** Une erreur passe au niveau 3 seulement si ce qu'elle permettait arrive dans les `consequence_window` secondes : son adversaire tire ou marque, l'équipe adverse tire après un repli manqué, etc.
+
+Tous les seuils sont dans `data/analysis_tuning.json` et les phrases dans `data/strings_fr.json > coach`.
 
 ## Coordonnées
 

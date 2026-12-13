@@ -27,6 +27,11 @@ var seed := 1
 var forced_stick := Vector2.ZERO
 ## Player id the camera films up close (QA captures only), -1 = normal camera.
 var close_up_id := -1
+## The coach: analysis of the child's play and the corrections it shows.
+var coach: EducationalFeedback
+var marker: CoachMarker
+var bubble: CoachBubble
+var card: CoachCard
 
 var _accumulator := 0.0
 var _last_action_time: Array[float] = []
@@ -47,6 +52,8 @@ func configure(child_name: String, child_role: String, match_seed: int) -> void:
 
 func _ready() -> void:
 	manager.setup(seed, role)
+	coach = EducationalFeedback.new(manager)
+	coach.texts = func(key: String) -> String: return GameData.text(key)
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
@@ -55,6 +62,9 @@ func _ready() -> void:
 	ball_node = PitchBuilder.ball()
 	add_child(ball_node)
 	_build_marker()
+	marker = CoachMarker.new()
+	marker.name = "CoachMarker"
+	add_child(marker)
 	camera = MatchCamera.new()
 	add_child(camera)
 	camera.setup()
@@ -152,8 +162,18 @@ func _build_hud() -> void:
 	pause.add_theme_font_size_override("font_size", 24)
 	pause.pressed.connect(_set_paused.bind(true))
 	layer.add_child(pause)
+	bubble = CoachBubble.new()
+	layer.add_child(bubble)
+	card = CoachCard.new()
+	layer.add_child(card)
 	_pause_layer = _build_pause_menu()
 	layer.add_child(_pause_layer)
+	coach.hint_changed.connect(marker.show_hint)
+	coach.hint_changed.connect(func(hint: Dictionary) -> void:
+		if hint.is_empty():
+			bubble.settle())
+	coach.message.connect(bubble.show_message)
+	coach.card_requested.connect(_open_card)
 
 
 func _build_pause_menu() -> Control:
@@ -190,6 +210,14 @@ func _set_paused(paused: bool) -> void:
 	_pause_layer.size = get_viewport().get_visible_rect().size
 
 
+## Level-3 correction at a stoppage: the situation from above, then back to play.
+func _open_card(data: Dictionary) -> void:
+	var colors: Array[Color] = []
+	for team in GameData.teams():
+		colors.append(team.kit.get("main", Color.WHITE))
+	card.open(data, manager.cfg.length, manager.cfg.width, colors)
+
+
 func _quit() -> void:
 	get_tree().paused = false
 	quit_requested.emit()
@@ -203,9 +231,12 @@ func _process(delta: float) -> void:
 	_accumulator = minf(_accumulator + delta, 0.25)
 	while _accumulator >= dt:
 		manager.step(dt)
+		coach.step(dt)
 		buffer.record(manager.state)
 		_collect_actions()
 		_accumulator -= dt
+		if get_tree().paused:
+			break
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
 	render(delta)
@@ -228,13 +259,16 @@ func render(delta: float) -> void:
 	var me := manager.human()
 	var human_pos := positions[me.id] if me != null else Vector2.ZERO
 	ring.position = Vector3(human_pos.x, 0.03, human_pos.y)
+	marker.follow(human_pos, delta)
 	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
 	if close_up_id >= 0:
 		var subject := positions[close_up_id]
 		camera.position = Vector3(subject.x + 1.5, 2.2, subject.y + 4.5)
 		camera.look_at(Vector3(subject.x, 0.8, subject.y), Vector3.UP)
 	else:
-		camera.follow(Vector2(ball.x, ball.z), human_pos, delta)
+		# During a correction the camera keeps the child AND the right place in view.
+		var focus := human_pos.lerp(marker.ideal(), 0.5) if marker.is_showing() else human_pos
+		camera.follow(Vector2(ball.x, ball.z), focus, delta)
 	_update_hud()
 
 

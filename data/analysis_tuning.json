@@ -1,0 +1,76 @@
+{
+  "_note": "Réglages de l'analyse du placement et des décisions de l'enfant (étape 3). Les textes sont dans strings_fr.json > coach.",
+
+  "analysis_interval": 0.2,
+  "reaction_allowance": 1.0,
+
+  "support_gap_ok": 0.3,
+  "support_gap_bad": 1.0,
+  "too_close_carrier": 3.0,
+  "too_far_carrier": 18.0,
+  "crowd_bad": 0.45,
+  "hidden_open": 0.35,
+  "hidden_gain": 0.3,
+  "run_accept_distance": 3.0,
+
+  "press_ok_distance": 2.5,
+  "press_bad_distance": 8.0,
+  "closing_speed": 2.0,
+  "double_press_distance": 2.2,
+
+  "cover_ok_distance": 3.0,
+  "cover_bad_distance": 9.0,
+
+  "mark_ok_distance": 3.2,
+  "mark_bad_distance": 8.0,
+  "goal_side_margin": 0.6,
+
+  "shape_ok_distance": 5.0,
+  "shape_bad_distance": 11.0,
+  "recovery_ahead": 3.0,
+  "recovery_speed": 1.5,
+
+  "chase_ok_distance": 1.5,
+
+  "keeper_ok_distance": 1.5,
+  "keeper_bad_distance": 5.0,
+
+  "quality_ok": 0.6,
+
+  "decision_margin": 0.35,
+  "bad_lane": 0.3,
+  "good_alternative_success": 0.6,
+  "bad_shot_quality": 0.06,
+  "keep_too_long_pressure": 0.6,
+
+  "consequence_window": 6.0,
+  "hint_max_seconds": 6.0,
+  "hint_cooldown": 4.0,
+  "text_min_gap": 10.0,
+  "level1_text_after_repeats": 3,
+  "card_min_gap": 60.0,
+  "praise_window": 4.0,
+  "praise_cooldown": 15.0,
+  "good_decision_praise_cooldown": 25.0,
+
+  "issues": {
+    "too_close_carrier": {"level": 1, "grace": 2.0, "consequences": []},
+    "too_close_mate":    {"level": 1, "grace": 2.5, "consequences": []},
+    "hidden":            {"level": 1, "grace": 2.0, "consequences": []},
+    "too_far":           {"level": 1, "grace": 2.5, "consequences": []},
+    "better_spot":       {"level": 1, "grace": 3.0, "consequences": []},
+    "no_counter":        {"level": 2, "grace": 1.5, "consequences": []},
+    "not_pressing":      {"level": 2, "grace": 1.5, "consequences": ["shot", "goal"]},
+    "double_press":      {"level": 2, "grace": 2.0, "consequences": ["dribble_beat", "shot", "goal"]},
+    "no_cover":          {"level": 2, "grace": 2.0, "consequences": ["dribble_beat", "shot", "goal"]},
+    "man_free":          {"level": 2, "grace": 1.5, "consequences": ["man_shot", "man_goal", "man_received"]},
+    "wrong_side":        {"level": 1, "grace": 2.0, "consequences": ["man_shot", "man_goal"]},
+    "left_zone":         {"level": 1, "grace": 2.5, "consequences": ["shot", "goal"]},
+    "no_recovery":       {"level": 2, "grace": 1.2, "consequences": ["shot", "goal"]},
+    "not_chasing":       {"level": 2, "grace": 1.2, "consequences": ["recovery_lost"]},
+    "keeper_place":      {"level": 1, "grace": 1.5, "consequences": ["goal"]},
+    "pass_blocked":      {"level": 2, "grace": 0.0, "consequences": ["shot", "goal"]},
+    "keep_too_long":     {"level": 2, "grace": 0.0, "consequences": ["shot", "goal"]},
+    "shot_too_far":      {"level": 1, "grace": 0.0, "consequences": []}
+  }
+}

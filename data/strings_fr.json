@@ -24,5 +24,45 @@
     "LEFT": {"name": "Milieu gauche", "short": "MG", "job": "Tu aides partout sur le côté gauche : tu t'écartes pour recevoir et tu reviens défendre."},
     "RIGHT": {"name": "Milieu droit", "short": "MD", "job": "Tu aides partout sur le côté droit : tu t'écartes pour recevoir et tu reviens défendre."},
     "FWD": {"name": "Attaquant", "short": "ATT", "job": "Tu es devant. Tu cherches l'espace libre pour recevoir et tu tires au but."}
+  },
+  "coach": {
+    "understood": "J'ai compris",
+    "card_title": "Regarde bien",
+    "card_you": "Toi",
+    "card_better": "Meilleure place",
+    "card_free_mate": "Copain libre",
+    "issues": {
+      "too_close_carrier": {"short": "Éloigne-toi !", "long": "Tu es trop près de ton copain qui a le ballon. Éloigne-toi un peu pour qu'il puisse te faire une passe.", "praise": "Bravo, là il peut te passer le ballon !"},
+      "too_close_mate": {"short": "Écarte-toi !", "long": "Tu es au même endroit qu'un copain. Va dans un autre espace pour faire une solution de plus.", "praise": "Bien ! Maintenant vous êtes deux solutions."},
+      "hidden": {"short": "Démarque-toi !", "long": "Tu es caché derrière un adversaire : ton copain ne peut pas te passer le ballon. Décale-toi pour qu'il te voie.", "praise": "Super, tu t'es démarqué !"},
+      "too_far": {"short": "Rapproche-toi !", "long": "Tu es trop loin : la passe serait trop longue. Rapproche-toi de ton copain qui a le ballon.", "praise": "Bien, maintenant tu es à bonne distance !"},
+      "better_spot": {"short": "Va dans l'espace !", "long": "Il y a une place plus libre pour recevoir le ballon. Va dans l'espace vide.", "praise": "Bien placé !"},
+      "no_counter": {"short": "Fonce devant !", "long": "Ton équipe vient de récupérer le ballon ! Avance vite dans l'espace libre pour proposer une passe.", "praise": "Bravo, belle contre-attaque !"},
+      "not_pressing": {"short": "Va le gêner !", "long": "Tu es le plus près du joueur qui a le ballon. Va vite le gêner, entre lui et notre but.", "praise": "Bien, tu le gênes !"},
+      "double_press": {"short": "Couvre ton copain !", "long": "Ton copain va déjà sur le ballon. Ne courez pas à deux : reste un peu derrière lui pour l'aider s'il est dribblé.", "praise": "Bien, tu couvres ton copain !"},
+      "no_cover": {"short": "Derrière ton copain !", "long": "Ton copain presse le joueur qui a le ballon. Place-toi derrière lui, vers notre but, pour l'aider s'il est dribblé.", "praise": "Bien, tu le couvres !"},
+      "man_free": {"short": "Suis ton adversaire !", "long": "Ton adversaire est tout seul. Reste près de lui, entre lui et notre but, pour qu'il ne reçoive pas le ballon.", "praise": "Bien, il n'est plus seul !"},
+      "wrong_side": {"short": "Entre lui et le but !", "long": "Ton adversaire est plus près de notre but que toi. Place-toi entre lui et notre but.", "praise": "Bien, tu es du bon côté !"},
+      "left_zone": {"short": "Garde ta zone !", "long": "Quand l'autre équipe a le ballon, reste entre le ballon et notre but, dans ta zone.", "praise": "Bien, tu gardes ta zone !"},
+      "no_recovery": {"short": "Reviens défendre !", "long": "Ton équipe vient de perdre le ballon. Reviens vite défendre pour aider ton défenseur.", "praise": "Bravo, tu es revenu vite !"},
+      "not_chasing": {"short": "Va chercher le ballon !", "long": "Le ballon est libre et tu es le plus près. Va vite le chercher avant l'adversaire.", "praise": "Bien, tu as foncé sur le ballon !"},
+      "keeper_place": {"short": "Devant ton but !", "long": "Place-toi entre le ballon et le milieu de ton but. Comme ça, le but paraît tout petit pour l'attaquant.", "praise": "Bien placé, gardien !"},
+      "pass_blocked": {"short": "Regarde avant de passer !", "long": "Ta passe allait vers un adversaire. Avant de passer, regarde quel copain est libre.", "praise": ""},
+      "keep_too_long": {"short": "Passe plus tôt !", "long": "Un copain était libre et un adversaire arrivait sur toi. Dans ce cas, fais vite la passe.", "praise": ""},
+      "shot_too_far": {"short": "Trop loin pour tirer !", "long": "Tu étais trop loin ou trop sur le côté pour marquer. Une passe à un copain mieux placé était possible.", "praise": ""}
+    },
+    "consequences": {
+      "shot": "Et l'autre équipe a pu tirer.",
+      "goal": "Et l'autre équipe a marqué.",
+      "dribble_beat": "Et ton copain s'est fait dribbler sans aide.",
+      "man_shot": "Et ton adversaire a pu tirer.",
+      "man_goal": "Et ton adversaire a marqué.",
+      "man_received": "Et ton adversaire a reçu le ballon tout seul.",
+      "recovery_lost": "Et l'adversaire a récupéré le ballon."
+    },
+    "good_decisions": {
+      "pass": "Belle passe à un copain libre !",
+      "shot": "Bien vu, c'était le moment de tirer !"
+    }
   }
 }
