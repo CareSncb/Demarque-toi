@@ -17,4 +17,6 @@
   - Vue de dessus : `--path . --resolution 1266x585 res://src/debug/sim_debug_view.tscn -- --capture=<png> --seconds=<n>`.
   - Performance : `--path . --disable-vsync -- --screen=match --measure=<s>` (avec la vsync, l'écran du PC plafonne à 30 i/s).
 - `production/` a un `.gdignore` : les captures ne sont pas importées par Godot.
+- Sons : `tools/make_sounds.gd` (fabriqués par calcul) ; icône : `tools/make_icon.gd`. Le son passe par l'autoload `Audio` (`AudioManager.find(node)`) ; le lanceur de tests rend la voix muette.
+- iPhone : chaque push sur `main` lance `.github/workflows/ios.yml` (tests Linux, puis IPA non signé publié en « ipa-latest »).
 - Chaque étape visible se prouve par une capture gardée dans `production/qa/evidence/`.

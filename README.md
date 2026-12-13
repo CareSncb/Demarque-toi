@@ -7,7 +7,13 @@ lui montre où il aurait dû être, avec des mots simples.
 
 ## État
 
-**Étape 8 sur 9 terminée** : l'**espace parent / coach**, protégé par un code à 4 chiffres
+**Les 9 étapes sont terminées.** Étape 9 : le **son** (19 sons fabriqués par calcul, la musique
+des menus, l'ambiance du terrain), la **voix du coach** (la voix française du téléphone lit ses
+conseils) et la **version iPhone**. À chaque push sur `main`, GitHub lance les tests, puis construit
+un IPA non signé et le publie dans la version « ipa-latest ». Voir
+[docs/etape9-son-iphone.md](docs/etape9-son-iphone.md).
+
+Étape 8 : l'**espace parent / coach**, protégé par un code à 4 chiffres
 (0000 au départ, modifiable, jamais gardé en clair). Il propose un bilan automatique tiré des vrais
 matchs, les points forts et faibles, le temps bien placé par situation, les réactions, l'évolution
 par semaine, la carte de chaleur et celle des erreurs, et chaque erreur avec la position de tous les
@@ -78,6 +84,8 @@ Captures (preuves visuelles) :
 <Godot console> --path . -- --screen=pin --pin_try=1234 --capture=<fichier.png>
 <Godot console> --path . -- --screen=parent --tab=report|maps|errors|matches|code [--open=0 --replay3d=1 --scroll=700] --capture=<fichier.png>
 <Godot console> --headless --path . -s res://tools/parent_demo.gd -- --out=user://history.json   (8 vrais matchs datés sur 4 semaines, captures seulement)
+<Godot console> --headless --path . -s res://tools/make_sounds.gd   (refait les 19 sons de assets/audio/)
+<Godot console> --headless --path . -s res://tools/make_icon.gd     (refait l'icône assets/icon-1024.png)
 ```
 
 Performance : `<Godot console> --path . --disable-vsync -- --screen=match --measure=6 --seed=11`.

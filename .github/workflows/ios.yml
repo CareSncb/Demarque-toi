@@ -1,0 +1,138 @@
+name: Tests and iPhone build
+
+# On every push to main: the unit tests (Linux, headless), then an unsigned
+# iPhone app (IPA) built on a macOS runner and published as the "ipa-latest"
+# release, to be signed (Signulous, ESign...) before installing it.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_v*' -print -quit)"
+          chmod +x "$GODOT_BIN"
+          ln -s "$GODOT_BIN" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+
+      - name: Import the project
+        run: godot --headless --editor --path . --import --quit
+
+      - name: Unit tests
+        run: godot --headless --path . -s res://tests/unit/run_unit_tests.gd
+
+  ipa:
+    needs: tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Godot editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl -fsSL "https://downloads.godotengine.org/?flavor=stable&platform=macos.universal&slug=macos.universal.zip&version=${GODOT_VERSION}" -o "$RUNNER_TEMP/godot/Godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/Godot.zip" -d "$RUNNER_TEMP/godot"
+          xattr -cr "$RUNNER_TEMP/godot/Godot.app"
+          echo "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --version
+
+      - name: Install pinned Godot export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://downloads.godotengine.org/?flavor=stable&platform=templates&slug=export_templates.tpz&version=${GODOT_VERSION}" -o "$RUNNER_TEMP/godot/export_templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot/templates"
+          unzip -q "$RUNNER_TEMP/godot/export_templates.tpz" -d "$RUNNER_TEMP/godot/templates"
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          cp -R "$RUNNER_TEMP/godot/templates/templates/." "$TEMPLATE_DIR/"
+          test -s "$TEMPLATE_DIR/ios.zip"
+
+      - name: Import the project
+        run: godot --headless --editor --path . --import --quit
+
+      - name: Export the iOS Xcode project
+        run: |
+          mkdir -p build/ios/project
+          godot --headless --path . --verbose --export-release "iOS iPhone" build/ios/project
+
+      - name: Compile an unsigned iOS archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          IOS_PROJECT="$(find build/ios -maxdepth 2 -name '*.xcodeproj' -print -quit)"
+          if [[ -z "$IOS_PROJECT" ]]; then
+            echo "The Godot export did not contain an Xcode project."
+            exit 1
+          fi
+          SCHEME="$(xcodebuild -list -json -project "$IOS_PROJECT" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["project"]["schemes"][0])')"
+          xcodebuild archive \
+            -project "$IOS_PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Demarque-toi.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package the unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find "$RUNNER_TEMP/Demarque-toi.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "The Xcode archive did not contain an iOS application."
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          # Ad-hoc signature (no certificate): signing services then find a
+          # code signature to replace.
+          APP_IN_PAYLOAD="Payload/$(basename "$APP_PATH")"
+          codesign --force --deep --sign - --timestamp=none "$APP_IN_PAYLOAD"
+          codesign --verify --deep --verbose=2 "$APP_IN_PAYLOAD"
+          /usr/libexec/PlistBuddy -c "Print :UISupportedInterfaceOrientations~iphone" "$APP_IN_PAYLOAD/Info.plist"
+          zip -qry Demarque-toi-unsigned.ipa Payload
+          ls -lh Demarque-toi-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Demarque-toi-unsigned-ipa
+          path: Demarque-toi-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish the latest IPA
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ipa-latest >/dev/null 2>&1 || \
+            gh release create ipa-latest --target "$GITHUB_SHA" --prerelease \
+              --title "Demarque-toi - derniere version iPhone" \
+              --notes "IPA non signe, construit par GitHub. A signer avant de l'installer sur l'iPhone."
+          gh release upload ipa-latest Demarque-toi-unsigned.ipa --clobber

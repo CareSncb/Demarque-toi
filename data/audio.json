@@ -1,0 +1,35 @@
+{
+  "_note": "Étape 9 : sons et voix. Les sons sont fabriqués par tools/make_sounds.gd (rien d'enregistré ni de copié). La voix est celle du téléphone (synthèse vocale du système, en français). Volumes en dB.",
+
+  "music_db": -13.0,
+  "ambience_db": -15.0,
+  "sfx_db": -3.0,
+  "voice_volume": 85,
+  "voice_rate": 0.92,
+  "voice_pitch": 1.08,
+  "voice_language": "fr",
+  "players": 8,
+
+  "events": {
+    "pass": ["kick_soft"],
+    "shot": ["kick_hard"],
+    "control": ["touch"],
+    "interception": ["touch"],
+    "recovery": ["touch"],
+    "block": ["tackle"],
+    "tackle_won": ["tackle"],
+    "save": ["save"],
+    "goal": ["whistle_short", "cheer"],
+    "shot_missed": ["ooh"],
+    "half_time": ["whistle_double"],
+    "full_time": ["whistle_long"]
+  },
+  "restart_whistle": ["kickoff"],
+  "event_db": {"cheer": 0.0, "ooh": -6.0, "touch": -6.0, "step": -14.0},
+
+  "coach": {"prompt": "hint", "praise": "praise", "card": "card"},
+  "speak_kinds": ["prompt", "explain", "praise"],
+
+  "step_speed": 2.0,
+  "step_interval": 0.33
+}

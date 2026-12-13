@@ -10,6 +10,9 @@ const KIND_COLORS := {
 }
 const LEVEL_EDGES := [Color("#2fbf71"), Color("#2fbf71"), Color("#ff9f1c"), Color("#ff4d4d")]
 
+## A message appears (the screen plays its chime and says it).
+signal shown(text: String, level: int, kind: String)
+
 var _label: Label
 var _style: StyleBoxFlat
 var _until := 0.0
@@ -43,6 +46,7 @@ func _ready() -> void:
 func show_message(text: String, level: int, kind: String) -> void:
 	if text.is_empty():
 		return
+	shown.emit(text, level, kind)
 	_label.text = text
 	var big := kind != "explain"
 	_label.add_theme_font_size_override("font_size", 26 if big else 19)

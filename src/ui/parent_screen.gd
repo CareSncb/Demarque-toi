@@ -36,6 +36,10 @@ var diagram: SituationDiagram
 ## The code tab's keypad and message.
 var code_pad: PinPad
 var code_message: Label
+## Sound settings (found in the tree when not given; tests give one).
+var audio: AudioManager
+## The settings tab's switches by key ("music", "sounds", "voice").
+var sound_switches: Dictionary = {}
 
 var _content: VBoxContainer
 var _scroll: ScrollContainer
@@ -72,7 +76,9 @@ func _ready() -> void:
 	tabs.add_theme_constant_override("separation", 4)
 	frame.add_child(tabs)
 	for id in TABS:
-		var b := UiKit.button(GameData.text("parent.tabs.%s" % id), Color("#ffffff"), Color("#14431f"), 40, 14)
+		var b := UiKit.button(GameData.text("parent.tabs.%s" % id), Color("#ffffff"), Color("#14431f"), 40, 13)
+		b.get_theme_stylebox("normal").content_margin_left = 2
+		b.get_theme_stylebox("normal").content_margin_right = 2
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(show_tab.bind(id))
 		tabs.add_child(b)
@@ -437,6 +443,29 @@ func open_match(index: int) -> void:
 # --- Code ----------------------------------------------------------------------
 
 func _build_code() -> void:
+	if audio == null:
+		audio = AudioManager.find(self)
+	sound_switches.clear()
+	if audio != null:
+		_title(GameData.text("parent.sound_title"))
+		var card := UiKit.card(_content)
+		for key: String in ["music", "sounds", "voice"]:
+			var row := HBoxContainer.new()
+			card.add_child(row)
+			var name := UiKit.line(GameData.text("parent.sound_options.%s" % key), 17)
+			name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(name)
+			var on := bool(audio.settings[key])
+			var b := UiKit.button(GameData.text("parent.yes" if on else "parent.no"),
+				Color("#2fbf71") if on else Color("#c9d1d9"), Color.WHITE if on else Color("#1b2a3a"), 40, 16)
+			b.custom_minimum_size.x = 92
+			b.pressed.connect(func() -> void:
+				audio.set_option(key, not bool(audio.settings[key]))
+				show_tab("code"))
+			row.add_child(b)
+			sound_switches[key] = b
+		if not audio.has_voice():
+			card.add_child(UiKit.line(GameData.text("parent.voice_missing"), 13, Color("#5a6b7c")))
 	_title(GameData.text("parent.code_title"))
 	_note(GameData.text("parent.code_note"))
 	code_message = UiKit.label(GameData.text("parent.code_new"), 18, Color.WHITE)

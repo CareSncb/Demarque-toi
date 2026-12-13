@@ -15,6 +15,15 @@ config/description="Simulateur pédagogique de football à 5 pour enfants."
 config/features=PackedStringArray("4.7", "Mobile")
 run/main_scene="res://src/app.tscn"
 run/max_fps=60
+config/icon="res://assets/icon-1024.png"
+
+[audio]
+
+general/text_to_speech=true
+
+[autoload]
+
+Audio="*res://src/audio/audio_manager.gd"
 
 [display]
 

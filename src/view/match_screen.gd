@@ -94,6 +94,10 @@ var _others_cancel := {"stop": false}
 var _league_done: Dictionary = {}
 ## The trophies won during this screen (shown in the end panels).
 var new_trophies: Array[String] = []
+## Match events waiting for the view to reach them, to be heard (not before
+## they are seen).
+var _sound_queue: Array[Dictionary] = []
+var _step_timer := 0.0
 
 
 ## Chooses the child's name and role before the scene enters the tree.
@@ -286,6 +290,7 @@ func _build_hud() -> void:
 	layer.add_child(pause)
 	bubble = CoachBubble.new()
 	layer.add_child(bubble)
+	bubble.shown.connect(_on_coach_said)
 	_replay_label = Label.new()
 	_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_replay_label.add_theme_font_size_override("font_size", 30)
@@ -356,7 +361,27 @@ func _build_pause_menu() -> Control:
 	return shade
 
 
+## A coach message: its chime, and the coach's voice says it.
+func _on_coach_said(text: String, _level: int, kind: String) -> void:
+	var audio := AudioManager.find(self)
+	if audio == null:
+		return
+	audio.play_coach(kind)
+	if kind in (audio.tuning["speak_kinds"] as Array):
+		audio.say(text)
+
+
+func _audio_play(name: String) -> void:
+	var audio := AudioManager.find(self)
+	if audio != null:
+		audio.play(name)
+
+
 func _set_paused(paused: bool) -> void:
+	if paused:
+		var audio := AudioManager.find(self)
+		if audio != null:
+			audio.stop_voice()
 	get_tree().paused = paused
 	_pause_layer.visible = paused
 	# A top-level Control is not resized by anchors: cover the viewport.
@@ -373,6 +398,10 @@ func _open_card(data: Dictionary) -> void:
 	if not record.has("clip"):
 		record["clip"] = recorder.clip_for(record)
 	card.open(data, manager.cfg.length, manager.cfg.width, colors, not (record["clip"] as Dictionary).is_empty())
+	var audio := AudioManager.find(self)
+	if audio != null:
+		audio.play_coach("card")
+		audio.say("%s %s" % [String(data.get("text", "")), String(data.get("consequence", ""))])
 
 
 # --- Replay -------------------------------------------------------------------
@@ -504,6 +533,8 @@ func _show_waiting() -> void:
 			bubble.settle()
 			panel.show_result(int(r["stars"]), GameData.text(String(r["message"])),
 				not (r.get("clip", {}) as Dictionary).is_empty(), session.index >= session.count() - 1)
+			if int(r["stars"]) > 0:
+				_audio_play("reward" if int(r["stars"]) >= 3 else "star")
 	_waiting = ""
 
 
@@ -525,6 +556,8 @@ func _finish_series() -> void:
 	var level_text := GameData.text(key) % level_name
 	for id in new_trophies:
 		level_text += "\n" + GameData.text("trophies.new") % GameData.text("trophies.items.%s.name" % id)
+	if not new_trophies.is_empty():
+		_audio_play("reward")
 	new_trophies.clear()
 	panel.show_done(GameData.text("modes.done_title"), total, session.count() * 3, level_text)
 
@@ -629,6 +662,9 @@ func _quit() -> void:
 
 func _leave() -> void:
 	get_tree().paused = false
+	var audio := AudioManager.find(self)
+	if audio != null:
+		audio.stop_voice()
 	_save_moments()
 	quit_requested.emit()
 
@@ -667,6 +703,7 @@ func _show_summary(finished: bool) -> void:
 		else:
 			lines.append(GameData.text("league.not_counted"))
 	if not new_trophies.is_empty():
+		_audio_play("reward")
 		# A few names (the panel is small); the others are in "Ma vitrine".
 		var most := int(GameData.view("summary_trophy_names"))
 		var names: Array[String] = []
@@ -810,6 +847,7 @@ func render(delta: float) -> void:
 	var me := manager.human()
 	var human_pos := positions[me.id] if me != null else Vector2.ZERO
 	ring.position = Vector3(human_pos.x, 0.03, human_pos.y)
+	_play_sounds(velocities[me.id] if me != null else Vector2.ZERO, delta)
 	marker.follow(human_pos, delta)
 	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
 	if close_up_id >= 0:
@@ -821,6 +859,25 @@ func render(delta: float) -> void:
 		var focus := human_pos.lerp(marker.ideal(), 0.5) if marker.is_showing() else human_pos
 		camera.follow(Vector2(ball.x, ball.z), focus, delta)
 	_update_hud()
+
+
+## Plays the sounds of the events the view has reached, and the child's steps.
+func _play_sounds(child_velocity: Vector2, delta: float) -> void:
+	var audio := AudioManager.find(self)
+	if audio == null:
+		_sound_queue.clear()
+		return
+	while not _sound_queue.is_empty() and float(_sound_queue[0].get("t", 0.0)) <= view_time:
+		audio.play_event(_sound_queue.pop_front())
+	if _sound_queue.size() > 64:
+		_sound_queue = _sound_queue.slice(_sound_queue.size() - 64)
+	if child_velocity.length() >= float(audio.tuning["step_speed"]) and not get_tree().paused:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			_step_timer = float(audio.tuning["step_interval"])
+			audio.play("step")
+	else:
+		_step_timer = 0.0
 
 
 func _collect_actions() -> void:
@@ -835,6 +892,7 @@ func _collect_actions() -> void:
 	while _events_seen < state.events.size():
 		var e: Dictionary = state.events[_events_seen]
 		_events_seen += 1
+		_sound_queue.append(e)
 		if e["type"] == "goal":
 			var scorers: int = e["team"]
 			for p in state.players:

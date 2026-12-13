@@ -47,7 +47,8 @@ lit l'état et ne décide de rien. Avantages :
 | MatchStatistics, MatchHistory | `src/stats/` | Statistiques et score tactique tirés du journal d'événements (seulement quand l'enfant joue), historique des 100 derniers matchs ; écrans fin de match et « Mes progrès » | 6 ✔ |
 | TrophyManager, Championship | `src/modes/`, `src/ui/` | Trophées, médailles, badges, titres tirés des vrais résultats ; vitrine ; 3 coupes de 6 équipes dont les autres matchs sont simulés IA contre IA, classement, titres | 7 ✔ |
 | ParentGate, ParentReport, ParentScreen | `src/parent/`, `src/ui/` | PIN modifiable (empreinte salée, blocage après 5 essais), bilan automatique, points forts/faibles, situations, réactions, semaines, carte de chaleur et des erreurs, chaque erreur avec la position de tous et son replay 3D | 8 ✔ |
-| Audio | `src/audio/` | Ambiance, ballon, sifflet, voix des corrections | 9 |
+| AudioManager (autoload `Audio`) | `src/audio/`, `assets/audio/`, `tools/make_sounds.gd` | Sons fabriqués par calcul (ballon, sifflet, ambiance, acclamations, pas, coach, récompenses, musique), joués quand l'événement est vu ; voix du coach par la synthèse vocale du téléphone ; réglages Oui/Non | 9 ✔ |
+| Export iOS + CI | `export_presets.cfg`, `.github/workflows/ios.yml` | Tests sur Linux puis IPA non signé publié en « ipa-latest » à chaque push sur `main` | 9 ✔ |
 
 ## Le calcul central : qui arrive le premier
 

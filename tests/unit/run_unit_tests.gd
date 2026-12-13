@@ -18,6 +18,7 @@ const SUITES: Array[String] = [
 	"res://tests/unit/stats/test_match_statistics.gd",
 	"res://tests/unit/modes/test_championship.gd",
 	"res://tests/unit/parent/test_parent_area.gd",
+	"res://tests/unit/audio/test_audio.gd",
 	"res://tests/unit/view/test_view_logic.gd",
 	"res://tests/unit/view/test_screens.gd",
 ]
@@ -30,6 +31,11 @@ func _initialize() -> void:
 func _run() -> void:
 	var passed := 0
 	var failed := 0
+	# The Audio autoload stays silent and keeps its settings apart during tests.
+	var audio := root.get_node_or_null("Audio")
+	if audio != null:
+		audio.set("settings_path", "user://test_runner_settings.json")
+		audio.set("speaker", func(_text: String) -> void: pass)
 	for path: String in SUITES:
 		var script: GDScript = load(path)
 		if script == null:

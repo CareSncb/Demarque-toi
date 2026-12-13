@@ -75,6 +75,7 @@ func _user_args() -> Dictionary:
 func _show_home() -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var home := HomeScreen.new()
 	add_child(home)
 	home.play_requested.connect(_start_match)
@@ -94,6 +95,7 @@ func _show_home() -> void:
 func _show_progress() -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var progress := ProgressScreen.new()
 	add_child(progress)
 	progress.back_pressed.connect(_show_home)
@@ -103,6 +105,7 @@ func _show_progress() -> void:
 func _show_showcase() -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var showcase := ShowcaseScreen.new()
 	add_child(showcase)
 	showcase.back_pressed.connect(_show_home)
@@ -113,6 +116,7 @@ func _show_showcase() -> void:
 func _show_pin() -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var pin := PinScreen.new()
 	add_child(pin)
 	pin.back_pressed.connect(_show_home)
@@ -124,6 +128,7 @@ func _show_pin() -> void:
 func _show_parent(tab: String) -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var parent := ParentScreen.new()
 	add_child(parent)
 	parent.show_tab(tab)
@@ -144,6 +149,7 @@ func _replay_for_parent(index: int) -> void:
 func _show_championship(cup_id: String) -> void:
 	_clear()
 	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
 	var screen := ChampionshipScreen.new()
 	screen.cup_id = cup_id
 	add_child(screen)
@@ -179,6 +185,7 @@ func _start_match(first_name: String, role: String) -> void:
 func _start_mode(first_name: String, role: String, mode: String, option: String) -> void:
 	_clear()
 	ScreenOrientation.landscape(get_tree())
+	_sound_for(true)
 	var match_screen: MatchScreen = MATCH_SCENE.instantiate()
 	match_screen.configure(first_name, role, int(_args.get("seed", str(Time.get_ticks_usec() % 100000))))
 	match_screen.configure_mode(mode, option)
@@ -194,6 +201,17 @@ func _clear() -> void:
 	if _screen != null:
 		_screen.queue_free()
 		_screen = null
+
+
+## Music for the portrait screens, the pitch for the match.
+func _sound_for(is_match: bool) -> void:
+	var audio := AudioManager.find(self)
+	if audio == null:
+		return
+	if is_match:
+		audio.match_ambience()
+	else:
+		audio.menu_music()
 
 
 ## Performance check (-- --screen=match --measure=<seconds>): plays the match in
