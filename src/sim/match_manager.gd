@@ -29,6 +29,7 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null) -> void
 	ai = AIPlayerController.new(state, engine, actions)
 	brains = [TeamBrain.new(0, state, engine), TeamBrain.new(1, state, engine)]
 	var skills := [cfg.t("team_skill_home"), cfg.t("team_skill_away")]
+	var speeds := [cfg.t("team_speed_home"), cfg.t("team_speed_away")]
 	for team in 2:
 		for role in cfg.roles:
 			var p := SimPlayer.new()
@@ -38,7 +39,7 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null) -> void
 			p.is_keeper = role == "GK"
 			# Each child is a little different: skill +-0.1 around the team level.
 			p.skill = clampf(skills[team] + state.rng.randf_range(-0.1, 0.1), 0.1, 1.0)
-			p.max_speed = cfg.t("player_base_speed") * lerpf(0.88, 1.08, p.skill)
+			p.max_speed = cfg.t("player_base_speed") * lerpf(0.88, 1.08, p.skill) * float(speeds[team])
 			p.reaction = cfg.t("reaction_time") + cfg.t("reaction_spread") * (1.0 - p.skill)
 			p.think_timer = state.rng.randf_range(0.0, cfg.t("think_interval"))
 			if team == 0 and role == human_role:

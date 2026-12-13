@@ -14,6 +14,9 @@
   "replay_watch_speed": 0.45,
   "replay_play_speed": 1.0,
   "replay_success_quality": 0.6,
+  "challenge_chase_range": 6.0,
+  "challenge_gap_ok": 0.12,
+  "challenge_gap_bad": 0.7,
 
   "support_gap_ok": 0.3,
   "support_gap_bad": 1.0,

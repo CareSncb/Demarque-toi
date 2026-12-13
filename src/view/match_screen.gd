@@ -1,6 +1,8 @@
 class_name MatchScreen
 extends Node3D
-## The landscape match: runs the simulation and shows it in 3D.
+## The landscape match: runs the simulation and shows it in 3D. Also the
+## screen of the exercise modes (a series of short situations, see
+## ExerciseSession) and of one saved moment ("Revoir mes erreurs").
 ## The simulation steps at a fixed rate; the screen shows it view_delay seconds
 ## later, interpolated, so animations can lead into their ball contact.
 ## Touch (or keyboard) drives the child's player through PlayerController.
@@ -49,6 +51,27 @@ var _live: MatchManager
 var _replay_label: Label
 var _skip_button: Button
 
+## "match" (friendly match), "learn", "train", "challenge" or "moment".
+var mode := "match"
+## The lesson, the theme, or the index of the saved moment.
+var option := ""
+## The exercise series (null in a match).
+var session: ExerciseSession
+var panel: ExercisePanel
+var progress: ProgressionManager
+## The child's profile on the phone (level, lessons; tests point it elsewhere).
+var save := SaveSystem.new()
+## Where the important mistakes of the match are kept for later.
+var moments := MomentStore.new()
+var level_index := 0
+## Speed of the whole game (the level slows it down for beginners; tests set 1).
+var time_scale := 1.0
+var _waiting := ""
+var _counted: Dictionary = {}
+var _level_change: Dictionary = {}
+var _moment: Dictionary = {}
+var _moments_saved := false
+
 
 ## Chooses the child's name and role before the scene enters the tree.
 func configure(child_name: String, child_role: String, match_seed: int) -> void:
@@ -57,9 +80,38 @@ func configure(child_name: String, child_role: String, match_seed: int) -> void:
 	seed = match_seed
 
 
+## Chooses the mode before the scene enters the tree (default: friendly match).
+func configure_mode(screen_mode: String, screen_option: String) -> void:
+	mode = screen_mode
+	option = screen_option
+
+
 func _ready() -> void:
-	manager.setup(seed, role)
-	coach = EducationalFeedback.new(manager)
+	progress = ProgressionManager.new(save)
+	level_index = progress.level_index()
+	var levels := progress.difficulty
+	time_scale = float(levels.level(level_index)["game_speed"])
+	if mode in ["learn", "train", "challenge"]:
+		var ids := ExerciseSession.ids_for(GameData.read("situations.json"), mode, option, role, seed)
+		if ids.is_empty():
+			mode = "match"
+		else:
+			session = ExerciseSession.new(mode, option, role, level_index, ids, seed, levels)
+			session.prepare()
+			manager = session.manager
+			coach = session.coach
+	if mode == "moment":
+		var saved := moments.load_moments()
+		if saved.is_empty():
+			mode = "match"
+		else:
+			_moment = saved[clampi(int(option), 0, saved.size() - 1)]
+			first_name = String(_moment.get("first_name", first_name))
+			manager = MatchSnapshot.restore(_moment["card"]["record"]["clip"]["start"])
+			coach = EducationalFeedback.new(manager)
+	if mode == "match":
+		manager.setup(seed, role, levels.sim_config(level_index))
+		coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
 	coach.texts = func(key: String) -> String: return GameData.text(key)
 	recorder = ReplayRecorder.new(coach.cfg)
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
@@ -82,6 +134,13 @@ func _ready() -> void:
 		_last_action_time.append(p.action_time)
 	buffer.record(manager.state)
 	view_time = manager.state.clock - animator.view_delay
+	if session != null:
+		session.phase_changed.connect(_on_phase)
+		_on_phase(session.phase)
+	elif mode == "moment":
+		controls.visible = false
+		card.closed.connect(_quit)
+		_open_card(_moment["card"])
 
 
 func _build_players() -> void:
@@ -192,14 +251,25 @@ func _build_hud() -> void:
 	card = CoachCard.new()
 	layer.add_child(card)
 	card.replay_requested.connect(start_replay)
+	panel = ExercisePanel.new()
+	layer.add_child(panel)
+	panel.start_pressed.connect(func() -> void: session.begin())
+	panel.point_chosen.connect(_on_point_chosen)
+	panel.action_pressed.connect(_on_panel_action)
 	_pause_layer = _build_pause_menu()
 	layer.add_child(_pause_layer)
-	coach.hint_changed.connect(marker.show_hint)
-	coach.hint_changed.connect(func(hint: Dictionary) -> void:
+	if session == null:
+		_attach_coach(coach)
+
+
+## Shows what coach `c` says: the circle, the messages and the cards.
+func _attach_coach(c: EducationalFeedback) -> void:
+	c.hint_changed.connect(marker.show_hint)
+	c.hint_changed.connect(func(hint: Dictionary) -> void:
 		if hint.is_empty():
 			bubble.settle())
-	coach.message.connect(bubble.show_message)
-	coach.card_requested.connect(_open_card)
+	c.message.connect(bubble.show_message)
+	c.card_requested.connect(_open_card)
 
 
 func _build_pause_menu() -> Control:
@@ -249,32 +319,38 @@ func _open_card(data: Dictionary) -> void:
 
 # --- Replay -------------------------------------------------------------------
 
-## Plays the card's moment again: "watch" (what happened, slowly), "solution"
-## (his player where the coach says) or "play" (the child plays it again).
-## The real match waits, untouched, and goes on afterwards.
-func start_replay(mode: String) -> void:
-	var record: Dictionary = card.data["record"]
-	var clip: Dictionary = record.get("clip", {})
+## Plays a moment again: "watch" (what happened, slowly), "solution" (his
+## player where the coach says) or "play" (the child plays it again).
+## Without `record`, the card's moment; in the exercises, the situation just
+## played (`record` and its `clip`). The real match waits, untouched.
+func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary = {}) -> void:
+	if record.is_empty():
+		record = card.data["record"]
+	if clip.is_empty():
+		clip = record.get("clip", {})
 	if clip.is_empty():
 		return
 	if replay == null:
 		_live = manager
-	replay = ReplaySession.new(clip, mode, record, coach.cfg, _live.cfg)
+	replay = ReplaySession.new(clip, replay_mode, record, coach.cfg, _live.cfg)
 	manager = replay.manager
 	card.visible = false
+	panel.hide_all()
 	get_tree().paused = false
 	marker.show_hint({})
-	if mode == "play":
+	if replay_mode == "play":
 		replay.coach.texts = coach.texts
 		replay.coach.hint_changed.connect(marker.show_hint)
 		replay.coach.message.connect(bubble.show_message)
 	else:
 		replay.guide_changed.connect(marker.show_hint)
-	controls.visible = mode == "play"
-	_replay_label.text = GameData.text("coach.replay_banner_%s" % mode)
+	controls.visible = replay_mode == "play"
+	_replay_label.text = GameData.text("coach.replay_banner_%s" % replay_mode)
 	# What to look for: the whole sentence when watching, the short tip otherwise.
 	var code := String(record["code"])
-	if mode == "watch":
+	if code.is_empty() and session != null:
+		bubble.show_message(GameData.text("modes.objectives.%s" % session.current["spec"]["objective"]), 1, "explain")
+	elif replay_mode == "watch":
 		bubble.show_message(GameData.text("coach.issues.%s.long" % code), int(record["level"]), "explain")
 	else:
 		bubble.show_message(GameData.text("coach.issues.%s.short" % code), int(record["level"]), "prompt")
@@ -288,16 +364,181 @@ func _end_replay() -> void:
 	if replay == null:
 		return
 	var result: Dictionary = replay.result() if replay.mode == "play" else {}
-	if not result.is_empty():
+	if not result.is_empty() and session == null:
 		coach.note_replay(card.data["record"], result)
 	replay = null
 	manager = _live
 	marker.show_hint({})
-	controls.visible = true
+	controls.visible = session == null and mode != "moment"
 	_replay_label.visible = false
 	_skip_button.visible = false
 	_reset_view()
-	card.reopen(result)
+	if session != null:
+		bubble.settle()
+		_waiting = "result"
+	else:
+		card.reopen(result)
+
+
+# --- Exercise modes ---------------------------------------------------------
+
+## The series moved on (see ExerciseSession's phases).
+func _on_phase(phase: String) -> void:
+	match phase:
+		"intro":
+			manager = session.manager
+			coach = session.coach
+			coach.texts = func(key: String) -> String: return GameData.text(key)
+			# In a challenge the coach keeps quiet: the answer is the child's.
+			if mode != "challenge":
+				_attach_coach(coach)
+			marker.show_hint({})
+			bubble.settle()
+			_reset_view()
+			controls.visible = false
+			_waiting = ""
+			var spec: Dictionary = session.current["spec"]
+			var title := GameData.text("modes.challenge")
+			if mode == "learn":
+				title = GameData.text("modes.lessons.%s.name" % option)
+			elif mode == "train":
+				title = GameData.text("modes.themes.%s.name" % option)
+			var objective := GameData.text("modes.objectives.%s" % spec["objective"])
+			if mode == "challenge":
+				objective = GameData.text("modes.challenge_intro")
+			panel.show_intro(GameData.text("modes.situation_of") % [session.index + 1, session.count()], title, objective)
+		"play":
+			panel.hide_all()
+			controls.visible = true
+		"lead_in":
+			panel.hide_all()
+			controls.visible = false
+		"decide":
+			_waiting = "decide"
+		"outcome":
+			panel.hide_all()
+			var d := session.decision
+			if d.get("ideal") != null:
+				marker.show_hint({"ideal": d["ideal"], "zone": float(d.get("zone", 1.2)), "code": "", "level": 0, "mark_id": -1})
+				bubble.show_message(GameData.text("modes.best_place"), 0, "explain")
+		"result":
+			marker.show_hint({})
+			controls.visible = false
+			# Each situation counts once for the level (not its replays).
+			if not _counted.has(session.index):
+				_counted[session.index] = true
+				var change := progress.record(int(session.last_result()["stars"]))
+				if int(change["from"]) != int(change["to"]):
+					_level_change = change
+			_waiting = "result"
+		"done":
+			_finish_series()
+
+
+## A panel waited for the screen to show the last moment: show it now.
+func _show_waiting() -> void:
+	match _waiting:
+		"decide":
+			var has_ball := manager.state.carrier_id == manager.human().id
+			panel.show_decide(GameData.text("modes.decide_pass" if has_ball else "modes.decide_place"), session.decide_left)
+		"result":
+			var r := session.last_result()
+			bubble.settle()
+			panel.show_result(int(r["stars"]), GameData.text(String(r["message"])),
+				not (r.get("clip", {}) as Dictionary).is_empty(), session.index >= session.count() - 1)
+	_waiting = ""
+
+
+## End of the series: keep the progress, show the stars and the level.
+func _finish_series() -> void:
+	var total := session.total_stars()
+	if mode == "learn":
+		progress.finish_lesson(option, total)
+	elif mode == "challenge":
+		progress.finish_challenges(total)
+	progress.save_now()
+	var level_id := String(progress.difficulty.level(progress.level_index())["id"])
+	var level_name := GameData.text("modes.levels.%s" % level_id)
+	var key := "modes.level_same"
+	if not _level_change.is_empty():
+		key = "modes.level_up" if int(_level_change["to"]) > int(_level_change["from"]) else "modes.level_down"
+	controls.visible = false
+	panel.show_done(GameData.text("modes.done_title"), total, session.count() * 3, GameData.text(key) % level_name)
+
+
+func _on_panel_action(action: String) -> void:
+	match action:
+		"watch", "solution":
+			var r := session.last_result()
+			start_replay(action, r["record"], r["clip"])
+		"again":
+			if session.phase == "done":
+				_restart_series()
+			else:
+				session.retry()
+		"next":
+			session.next()
+		"home":
+			_quit()
+
+
+## The same series again, with new starting positions.
+func _restart_series() -> void:
+	seed += 1
+	_counted.clear()
+	_level_change = {}
+	var levels := progress.difficulty
+	level_index = progress.level_index()
+	time_scale = float(levels.level(level_index)["game_speed"])
+	session = ExerciseSession.new(mode, option, role, level_index,
+		ExerciseSession.ids_for(GameData.read("situations.json"), mode, option, role, seed), seed, levels)
+	session.phase_changed.connect(_on_phase)
+	session.prepare()
+
+
+## Challenge: the child touched the screen. With the ball, a touch near a
+## teammate means him; otherwise the spot of grass under the finger.
+func _on_point_chosen(screen_position: Vector2) -> void:
+	if session == null or session.phase != "decide":
+		return
+	var me := manager.human()
+	if manager.state.carrier_id == me.id:
+		var best: SimPlayer = null
+		var best_pixels := GameData.view("tap_pick_pixels") * 1.5
+		for mate in manager.state.teammates(me):
+			var on_screen := camera.unproject_position(Vector3(mate.pos.x, 0.9, mate.pos.y))
+			if on_screen.distance_to(screen_position) < best_pixels:
+				best_pixels = on_screen.distance_to(screen_position)
+				best = mate
+		if best != null:
+			session.decide(best.pos)
+			return
+	var point: Variant = camera.field_point(screen_position)
+	if point != null:
+		session.decide(point)
+
+
+func _process_exercise(delta: float) -> void:
+	var dt := manager.cfg.t("fixed_dt")
+	if session.running():
+		if session.phase == "play":
+			_read_keyboard()
+		_accumulator = minf(_accumulator + delta * session.speed(), 0.25)
+		while _accumulator >= dt and session.running():
+			session.step(dt)
+			buffer.record(manager.state)
+			_collect_actions()
+			_accumulator -= dt
+	else:
+		# Frozen: the shown time catches up with the last step, then the panel.
+		_accumulator = minf(_accumulator + delta, animator.view_delay)
+		if _waiting != "" and _accumulator >= animator.view_delay - 0.001:
+			_show_waiting()
+		if session.phase == "decide" and panel.showing == "decide":
+			session.tick_decision(delta)
+			panel.set_countdown(session.decide_left)
+	view_time = buffer.latest_time() - animator.view_delay + _accumulator
+	render(delta)
 
 
 ## The shown time jumps (into or out of a replay): start the view afresh.
@@ -315,7 +556,16 @@ func _reset_view() -> void:
 
 func _quit() -> void:
 	get_tree().paused = false
+	_save_moments()
 	quit_requested.emit()
+
+
+## Keeps the important mistakes of this match for "Revoir mes erreurs".
+func _save_moments() -> void:
+	if mode != "match" or _moments_saved:
+		return
+	_moments_saved = true
+	moments.add(MomentStore.from_records(coach.records, coach.texts, first_name, role))
 
 
 # --- Frame update -----------------------------------------------------------
@@ -324,9 +574,12 @@ func _process(delta: float) -> void:
 	if replay != null:
 		_process_replay(delta)
 		return
+	if session != null:
+		_process_exercise(delta)
+		return
 	_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
-	_accumulator = minf(_accumulator + delta, 0.25)
+	_accumulator = minf(_accumulator + delta * time_scale, 0.25)
 	while _accumulator >= dt:
 		recorder.before_step(manager)
 		manager.step(dt)
@@ -419,6 +672,8 @@ func _collect_actions() -> void:
 			_show_banner(GameData.text("half_time"), float(e["t"]))
 		elif e["type"] == "full_time":
 			_show_banner(GameData.text("full_time"), float(e["t"]))
+			if replay == null:
+				_save_moments()
 
 
 func _show_banner(text: String, at: float) -> void:
@@ -433,6 +688,8 @@ func _update_hud() -> void:
 	var seconds := int(state.clock) % 60
 	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [GameData.text("home_team"), state.score[0], state.score[1],
 		GameData.text("away_team"), minutes, seconds]
+	if session != null:
+		_score_label.text = GameData.text("modes.situation_of") % [mini(session.index + 1, session.count()), session.count()]
 	_score_label.size.x = get_viewport().get_visible_rect().size.x
 	_score_label.position.x = 0.0
 	var from := float(_banner.get_meta("from", -10.0))

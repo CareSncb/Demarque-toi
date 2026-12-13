@@ -1,23 +1,41 @@
 class_name HomeScreen
 extends Control
 ## Portrait home screen: first name, starting position on a mini pitch with
-## what that position must do, and a big PLAY button.
+## what that position must do, the child's level, and the modes:
+## MATCH AMICAL (big button), Apprendre (lessons in order), S'entraîner (themes),
+## Défis (decide quickly) and Revoir mes erreurs (moments of past matches).
 
-## Emitted with the profile when the child presses JOUER.
+## Emitted with the profile when the child starts a friendly match.
 signal play_requested(first_name: String, role: String)
+## Emitted for the other modes: "learn" (option = lesson id), "train" (theme),
+## "challenge" (no option) or "moment" (option = index of the saved moment).
+signal mode_requested(first_name: String, role: String, mode: String, option: String)
 
 var save := SaveSystem.new()
+var moments := MomentStore.new()
 var name_edit: LineEdit
 var picker: PositionPicker
 var role_title: Label
 var role_job: Label
+var level_label: Label
 var play_button: Button
+## The mode buttons by mode: "learn", "train", "challenge", "moments".
+var mode_buttons: Dictionary = {}
+## The list shown over the home screen (lessons, themes or moments).
+var list_layer: Control
+var list_title: Label
+## Its rows, in order (a locked lesson is a disabled button).
+var list_buttons: Array[Button] = []
+
+var _list_box: VBoxContainer
+var _situations: Dictionary = {}
 
 
 func _ready() -> void:
 	# A top-level Control is not resized by anchors: follow the viewport.
 	_fit()
 	get_viewport().size_changed.connect(_fit)
+	_situations = GameData.read("situations.json")
 	var background := ColorRect.new()
 	background.color = Color("#1d5a2a")
 	background.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -28,61 +46,66 @@ func _ready() -> void:
 	add_child(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 6)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side: String in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 22)
-	margin.add_theme_constant_override("margin_top", 28)
-	margin.add_theme_constant_override("margin_bottom", 24)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 16)
 	scroll.add_child(margin)
 	margin.add_child(column)
 
-	var title := _label(GameData.text("title"), 46, Color("#ffd23f"))
+	var title := _label(GameData.text("title"), 44, Color("#ffd23f"))
 	title.add_theme_font_override("font", load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf"))
 	column.add_child(title)
-	column.add_child(_label(GameData.text("subtitle"), 18, Color.WHITE))
-	column.add_child(_label(GameData.text("name_label"), 20, Color.WHITE))
+	column.add_child(_label(GameData.text("subtitle"), 17, Color.WHITE))
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = GameData.text("name_placeholder")
 	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(0, 54)
+	name_edit.custom_minimum_size = Vector2(0, 48)
 	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_edit.add_theme_font_size_override("font_size", 24)
+	name_edit.add_theme_font_size_override("font_size", 23)
 	column.add_child(name_edit)
-	column.add_child(_label(GameData.text("position_label"), 20, Color.WHITE))
+	column.add_child(_label(GameData.text("position_label"), 19, Color.WHITE))
 	picker = PositionPicker.new()
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(picker)
-	role_title = _label("", 24, Color("#ffd23f"))
+	picker.custom_minimum_size = Vector2(260, 212)
+	role_title = _label("", 22, Color("#ffd23f"))
 	column.add_child(role_title)
-	role_job = _label("", 17, Color.WHITE)
+	role_job = _label("", 15, Color.WHITE)
 	role_job.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	role_job.custom_minimum_size = Vector2(0, 74)
+	role_job.custom_minimum_size = Vector2(0, 58)
 	column.add_child(role_job)
-	play_button = Button.new()
-	play_button.text = GameData.text("play")
-	play_button.custom_minimum_size = Vector2(0, 76)
-	play_button.add_theme_font_size_override("font_size", 34)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#ffd23f")
-	style.set_corner_radius_all(38)
-	play_button.add_theme_stylebox_override("normal", style)
-	play_button.add_theme_stylebox_override("hover", style)
-	var pressed := style.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color("#e0b520")
-	play_button.add_theme_stylebox_override("pressed", pressed)
-	play_button.add_theme_color_override("font_color", Color("#1a1a1a"))
-	play_button.add_theme_color_override("font_hover_color", Color("#1a1a1a"))
-	play_button.add_theme_color_override("font_pressed_color", Color("#1a1a1a"))
+	level_label = _label("", 17, Color("#bfe8c8"))
+	column.add_child(level_label)
+	play_button = _button(GameData.text("modes.friendly"), Color("#ffd23f"), Color("#1a1a1a"), 62, 30)
 	play_button.pressed.connect(_on_play)
 	column.add_child(play_button)
+	# Two rows of two buttons of the same width.
+	var row: HBoxContainer
+	var entries: Array = [["learn", Color("#2f7de1")], ["train", Color("#2fbf71")],
+		["challenge", Color("#8b5cf6")], ["moments", Color("#f08a24")]]
+	for i in entries.size():
+		if i % 2 == 0:
+			row = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 10)
+			column.add_child(row)
+		var mode: String = entries[i][0]
+		var button := _button(GameData.text("modes.%s" % mode), entries[i][1], Color.WHITE, 56, 20)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(_on_mode.bind(mode))
+		row.add_child(button)
+		mode_buttons[mode] = button
+	_build_list_layer()
 
 	var profile := save.load_profile()
 	name_edit.text = String(profile.get("first_name", ""))
 	picker.select(String(profile.get("role", "LEFT")))
 	picker.role_selected.connect(_show_role)
 	_show_role(picker.selected)
+	_show_level()
 
 
 func _fit() -> void:
@@ -99,12 +122,155 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 	return label
 
 
+func _button(text: String, fill: Color, ink: Color, height: float, font_size: int) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, height)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.focus_mode = Control.FOCUS_NONE
+	for state_name: String in ["normal", "hover", "pressed", "disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = fill
+		if state_name == "pressed":
+			style.bg_color = fill.darkened(0.15)
+		elif state_name == "disabled":
+			style.bg_color = Color(fill, 0.35)
+		style.set_corner_radius_all(int(height / 2.0))
+		style.set_content_margin_all(8)
+		button.add_theme_stylebox_override(state_name, style)
+	for color_name: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(color_name, ink)
+	button.add_theme_color_override("font_disabled_color", Color(ink, 0.6))
+	return button
+
+
 func _show_role(role: String) -> void:
 	role_title.text = GameData.text("roles.%s.name" % role)
 	role_job.text = GameData.text("roles.%s.job" % role)
 
 
-func _on_play() -> void:
+func _show_level() -> void:
+	var progress := ProgressionManager.new(save)
+	var id := String(progress.difficulty.level(progress.level_index())["id"])
+	level_label.text = GameData.text("modes.level_label") % GameData.text("modes.levels.%s" % id)
+
+
+## Keeps the name and the position, without losing the rest of the profile.
+func _remember() -> String:
 	var child_name := name_edit.text.strip_edges()
-	save.save_profile({"first_name": child_name, "role": picker.selected})
+	var profile := save.load_profile()
+	profile["first_name"] = child_name
+	profile["role"] = picker.selected
+	save.save_profile(profile)
+	return child_name
+
+
+func _on_play() -> void:
+	var child_name := _remember()
 	play_requested.emit(child_name, picker.selected)
+
+
+func _on_mode(mode: String) -> void:
+	if mode == "challenge":
+		var child_name := _remember()
+		mode_requested.emit(child_name, picker.selected, "challenge", "")
+		return
+	open_list(mode)
+
+
+# --- Lists: lessons, themes, moments ----------------------------------------
+
+func _build_list_layer() -> void:
+	list_layer = ColorRect.new()
+	(list_layer as ColorRect).color = Color("#14431f")
+	list_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	list_layer.visible = false
+	add_child(list_layer)
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_layer.add_child(scroll)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side: String in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 22)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	scroll.add_child(margin)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 12)
+	margin.add_child(column)
+	list_title = _label("", 30, Color("#ffd23f"))
+	column.add_child(list_title)
+	_list_box = VBoxContainer.new()
+	_list_box.add_theme_constant_override("separation", 10)
+	column.add_child(_list_box)
+	var back := _button(GameData.text("modes.back"), Color("#ffffff"), Color("#14431f"), 56, 22)
+	back.pressed.connect(func() -> void: list_layer.visible = false)
+	column.add_child(back)
+
+
+## Shows the list of a mode: "learn" (lessons), "train" (themes) or "moments".
+func open_list(mode: String) -> void:
+	for child in _list_box.get_children():
+		_list_box.remove_child(child)
+		child.queue_free()
+	list_buttons.clear()
+	var role := picker.selected
+	match mode:
+		"learn":
+			list_title.text = GameData.text("modes.choose_lesson")
+			var progress := ProgressionManager.new(save)
+			var lessons := ExerciseSession.lessons_for(_situations, role)
+			for i in lessons.size():
+				var lesson: Dictionary = lessons[i]
+				var id := String(lesson["id"])
+				var most := (lesson["situations"] as Array).size() * 3
+				var open := progress.lesson_open(lessons, i)
+				var best := progress.lesson_best(id)
+				var status := GameData.text("modes.locked")
+				if open:
+					status = GameData.text("modes.best") % [best, most] if best >= 0 else GameData.text("modes.not_played")
+				var text := "%d. %s\n%s\n%s" % [i + 1, GameData.text("modes.lessons.%s.name" % id),
+					GameData.text("modes.lessons.%s.tip" % id), status]
+				_add_row(text, Color("#2f7de1"), open, "learn", id)
+		"train":
+			list_title.text = GameData.text("modes.choose_theme")
+			for theme in ExerciseSession.themes_for(_situations, role):
+				var text := "%s\n%s" % [GameData.text("modes.themes.%s.name" % theme), GameData.text("modes.themes.%s.tip" % theme)]
+				_add_row(text, Color("#2fbf71"), true, "train", theme)
+		"moments":
+			list_title.text = GameData.text("modes.choose_moment")
+			var saved := moments.load_moments()
+			if saved.is_empty():
+				var none := _label(GameData.text("modes.no_moments"), 20, Color.WHITE)
+				none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				_list_box.add_child(none)
+			# Newest first.
+			for i in range(saved.size() - 1, -1, -1):
+				var moment: Dictionary = saved[i]
+				var record: Dictionary = moment["card"]["record"]
+				var t := int(float(record.get("t", 0.0)))
+				var when := "%d:%02d" % [t / 60, t % 60]
+				var text := "%s\n%s" % [GameData.text("modes.moment_on") % [_short_date(String(moment.get("date", ""))), when],
+					GameData.text("coach.issues.%s.short" % record["code"])]
+				_add_row(text, Color("#f08a24"), true, "moment", str(i))
+	list_layer.visible = true
+
+
+func _add_row(text: String, fill: Color, enabled: bool, mode: String, option: String) -> void:
+	var button := _button(text, fill, Color.WHITE, 92, 19)
+	button.disabled = not enabled
+	button.pressed.connect(func() -> void:
+		var child_name := _remember()
+		list_layer.visible = false
+		mode_requested.emit(child_name, picker.selected, mode, option))
+	_list_box.add_child(button)
+	list_buttons.append(button)
+
+
+## "2026-12-13" -> "13/12".
+func _short_date(date: String) -> String:
+	var parts := date.split("-")
+	return "%s/%s" % [parts[2], parts[1]] if parts.size() == 3 else date

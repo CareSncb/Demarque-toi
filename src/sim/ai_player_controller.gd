@@ -50,8 +50,9 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c := state.carrier()
 			if c != null:
 				from = c.pos
-			var home := engine.anchor(p, "attack")
-			var best := engine.best_support_point(p, from, home, current)
+			var search := engine.support_search(p, from, brain != null and brain.phase == "transition_attack", current)
+			var home: Vector2 = search["home"]
+			var best := engine.best_support_point(p, from, home, search["current"], search["min_ahead"])
 			return {"point": best["point"], "sprint": false}
 		"run":
 			var run := engine.run_point(p, state.ball.pos)

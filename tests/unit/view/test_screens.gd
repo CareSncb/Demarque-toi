@@ -6,6 +6,7 @@ func test_match_screen_builds_and_follows_the_simulation() -> void:
 	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
 	screen.configure("Léa", "FWD", 4)
 	tree.root.add_child(screen)
+	screen.time_scale = 1.0
 	assert_eq(screen.avatars.size(), 10, "ten footballers on screen")
 	var me := screen.manager.human()
 	assert_eq(me.role, "FWD", "the child plays the chosen position")

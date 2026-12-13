@@ -6,6 +6,9 @@ extends RefCounted
 const DEFAULT_PATH := "res://data/analysis_tuning.json"
 
 var values: Dictionary = {}
+## Multiplies every issue's grace (more time to react for beginners, see
+## data/difficulty.json).
+var grace_factor := 1.0
 
 
 ## Loads `data/analysis_tuning.json`.
@@ -34,4 +37,8 @@ func issue(code: String) -> Dictionary:
 	if not issues.has(code):
 		push_error("AnalysisConfig: unknown issue '%s'" % code)
 		return {"level": 1, "grace": 2.0, "consequences": []}
-	return issues[code]
+	if is_equal_approx(grace_factor, 1.0):
+		return issues[code]
+	var rule: Dictionary = (issues[code] as Dictionary).duplicate()
+	rule["grace"] = float(rule["grace"]) / grace_factor
+	return rule

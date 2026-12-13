@@ -41,7 +41,9 @@ lit l'état et ne décide de rien. Avantages :
 | MatchSnapshot | `src/sim/match_snapshot.gd` | Copie complète d'un instant du match et nouveau match restauré à l'identique | 4 ✔ |
 | ReplayRecorder | `src/analysis/replay_recorder.gd` | 40 dernières secondes (copie toutes les 0,5 s + gestes de l'enfant à chaque pas), clip de chaque erreur | 4 ✔ |
 | ReplaySession | `src/analysis/replay_session.gd` | Revoir (ralenti), la solution (le coach conduit le joueur), rejouer (l'enfant rejoue, avec résultat) | 4 ✔ |
-| Situations + ProgressionManager | `src/modes/` | Situations A–E générées, 5 niveaux adaptatifs, modes de jeu | 5 |
+| SituationGenerator, SituationJudge | `src/modes/` | 18 situations (A–E, pressing, ballon libre, gardien) construites à partir des places de l'IA, puis jouées librement ; 0 à 3 étoiles d'après le placement, l'objectif et les erreurs | 5 ✔ |
+| Difficulty, ProgressionManager | `src/modes/` | 5 niveaux (adversaires, vitesse du jeu, délai du coach, temps des défis) adaptés aux derniers résultats ; leçons ouvertes dans l'ordre | 5 ✔ |
+| ExerciseSession, ExercisePanel, MomentStore | `src/modes/`, `src/ui/`, `src/core/` | Modes Apprendre, S'entraîner, Défis, Mes erreurs (erreurs gardées sur le téléphone) ; panneaux objectif, étoiles, fin | 5 ✔ (Championnat : 7) |
 | MatchStatistics | `src/stats/` | Statistiques et score tactique tirés du journal d'événements | 6 |
 | TrophyManager | `src/progress/` | Trophées, médailles, badges, titres, championnat | 7 |
 | ParentDashboard + SaveSystem | `src/parent/` | PIN modifiable, cartes, erreurs à revoir, bilan, sauvegarde locale versionnée | 8 |

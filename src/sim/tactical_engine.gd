@@ -175,6 +175,23 @@ func anchor(p: SimPlayer, phase: String) -> Vector2:
 	return clamp_to_pitch(point, 1.0)
 
 
+## Where a supporting player looks for his spot, and the spot he compares with
+## (his current one). Just after the ball is won (counter-attack) the
+## midfielders and the forward look AHEAD of the ball: a safe spot behind it
+## is not an offensive solution. Returns {home, current}.
+func support_search(p: SimPlayer, from: Vector2, counter: bool, current: Vector2) -> Dictionary:
+	var home := anchor(p, "attack")
+	if counter and not p.is_keeper and p.role != "DEF":
+		var sign := state.attack_sign(p.team)
+		var ahead := cfg.t("counter_ahead")
+		home.x = sign * maxf(home.x * sign, from.x * sign + ahead)
+		home = clamp_to_pitch(home, 1.0)
+		if (current.x - from.x) * sign < ahead * 0.5:
+			current = home
+		return {"home": home, "current": current, "min_ahead": ahead * 0.5}
+	return {"home": home, "current": current, "min_ahead": -INF}
+
+
 ## `point` kept inside the pitch with a margin.
 func clamp_to_pitch(point: Vector2, margin: float) -> Vector2:
 	return Vector2(
@@ -216,7 +233,9 @@ func support_value(p: SimPlayer, point: Vector2, ball_from: Vector2, home: Vecto
 ## Best spot near `home` for `p` to support the ball at `ball_from`.
 ## `current` gets a small bonus so players do not twitch between equal spots.
 ## Returns {point, score, parts}.
-func best_support_point(p: SimPlayer, ball_from: Vector2, home: Vector2, current: Vector2) -> Dictionary:
+## `min_ahead`: only spots at least that far ahead of the ball (counter-attack).
+func best_support_point(p: SimPlayer, ball_from: Vector2, home: Vector2, current: Vector2, min_ahead: float = -INF) -> Dictionary:
+	var sign := state.attack_sign(p.team)
 	var radius := cfg.t("support_search_radius")
 	var step := cfg.t("support_grid_step")
 	var best_point := clamp_to_pitch(current, 0.8)
@@ -229,6 +248,8 @@ func best_support_point(p: SimPlayer, ball_from: Vector2, home: Vector2, current
 			if offset.length() > radius:
 				continue
 			var point := clamp_to_pitch(home + offset, 0.8)
+			if (point.x - ball_from.x) * sign < min_ahead:
+				continue
 			var parts := support_value(p, point, ball_from, home)
 			if parts["score"] > best_score:
 				best_score = parts["score"]

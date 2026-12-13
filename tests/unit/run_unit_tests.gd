@@ -13,6 +13,8 @@ const SUITES: Array[String] = [
 	"res://tests/unit/analysis/test_coach.gd",
 	"res://tests/unit/analysis/test_coach_over_a_match.gd",
 	"res://tests/unit/analysis/test_replay.gd",
+	"res://tests/unit/modes/test_situations.gd",
+	"res://tests/unit/view/test_mode_screens.gd",
 	"res://tests/unit/view/test_view_logic.gd",
 	"res://tests/unit/view/test_screens.gd",
 ]

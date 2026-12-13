@@ -7,6 +7,11 @@ extends Node
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
 ##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
+##      [--keep_moments=1] (after --until_coach: keep the match's mistakes for "Revoir mes erreurs")
+##   [--panel=learn|train|moments] (home: open that list)
+##   [--mode=learn|train|challenge|moment --option=<lesson|theme|index>] (match: that mode)
+##      [--exercise=intro|play|decide|outcome|result|done --index=<n> --answer=ideal|far|late]
+##      (stop at that panel of situation n; challenges answer as told)
 ## Performance: -- --screen=match --measure=<seconds> (add --disable-vsync before --)
 
 const MATCH_SCENE := preload("res://src/view/match_screen.tscn")
@@ -18,7 +23,8 @@ var _args: Dictionary = {}
 func _ready() -> void:
 	_args = _user_args()
 	if String(_args.get("screen", "home")) == "match":
-		_start_match(String(_args.get("name", "Léa")), String(_args.get("role", "LEFT")))
+		_start_mode(String(_args.get("name", "Léa")), String(_args.get("role", "LEFT")),
+			String(_args.get("mode", "match")), String(_args.get("option", "")))
 	else:
 		_show_home()
 	if _args.has("capture"):
@@ -42,14 +48,22 @@ func _show_home() -> void:
 	var home := HomeScreen.new()
 	add_child(home)
 	home.play_requested.connect(_start_match)
+	home.mode_requested.connect(_start_mode)
 	_screen = home
+	if _args.has("panel"):
+		home.open_list(String(_args["panel"]))
 
 
 func _start_match(first_name: String, role: String) -> void:
+	_start_mode(first_name, role, "match", "")
+
+
+func _start_mode(first_name: String, role: String, mode: String, option: String) -> void:
 	_clear()
 	ScreenOrientation.landscape(get_tree())
 	var match_screen: MatchScreen = MATCH_SCENE.instantiate()
 	match_screen.configure(first_name, role, int(_args.get("seed", str(Time.get_ticks_usec() % 100000))))
+	match_screen.configure_mode(mode, option)
 	add_child(match_screen)
 	match_screen.quit_requested.connect(_show_home)
 	_screen = match_screen
@@ -166,6 +180,57 @@ func _play_replay(match_screen: MatchScreen, mode: String, at: float) -> void:
 			await get_tree().process_frame
 
 
+## Exercise captures: goes through the series (pressing the buttons a child
+## would press) until panel `wanted` of situation `index` is on screen. A
+## challenge is answered at the best place ("ideal"), a poor one ("far") or
+## not at all ("late"). For "play" and "outcome", stops `after` seconds in.
+func _play_exercise(match_screen: MatchScreen, wanted: String, index: int, answer: String, after: float) -> void:
+	var session := match_screen.session
+	var panel := match_screen.panel
+	var started_at := -1.0
+	for i in 20000:
+		var here := session.index == index
+		if here and wanted == panel.showing and wanted in ["intro", "decide", "result", "done"]:
+			break
+		if panel.showing == "done" and wanted == "done":
+			break
+		if here and wanted in ["play", "outcome"] and session.phase == wanted:
+			if started_at < 0.0:
+				started_at = session.manager.state.clock
+			elif session.manager.state.clock >= started_at + after:
+				get_tree().paused = true
+				break
+		match panel.showing:
+			"intro":
+				panel.start_pressed.emit()
+			"decide":
+				var child := session.manager.human()
+				if answer == "far":
+					var ideal: Vector2 = session.coach.positions.assess(child)["ideal"]
+					session.decide(Vector2(-ideal.x, -ideal.y))
+				elif answer == "late":
+					session.tick_decision(1.0)
+				elif session.manager.state.carrier_id == child.id:
+					var best := -INF
+					var target := child.pos
+					for o in session.manager.ai.score_options(child):
+						if String(o["kind"]) == "pass" and float(o["value"]) > best:
+							best = float(o["value"])
+							target = session.manager.state.player(int(o["to"])).pos
+					session.decide(target)
+				else:
+					session.decide(session.coach.positions.assess(child)["ideal"])
+			"result":
+				panel.action_pressed.emit("next")
+		if session.phase == "play":
+			# The child of the capture does what the team needs (the team AI plays him).
+			session.manager.controller.active = false
+		match_screen._process(1.0 / 30.0)
+		if i % 6 == 0:
+			await get_tree().process_frame
+	print("exercise ", wanted, " situation ", session.index, " phase ", session.phase, " stars ", session.total_stars())
+
+
 ## Plays `seconds` of simulated time (match), waits for the frame, saves a PNG.
 func _capture() -> void:
 	var seconds := float(_args.get("seconds", "0"))
@@ -217,10 +282,16 @@ func _capture() -> void:
 	# --still=1) until the coach shows that, then `after` seconds more.
 	if match_screen != null and _args.has("until_coach"):
 		await _play_until_coach(match_screen, String(_args["until_coach"]), float(_args.get("after", "0.4")))
+		if _args.has("keep_moments"):
+			# As if the match were left now: its mistakes are kept for later.
+			match_screen._save_moments()
 	# --replay=watch|solution|play (after --until_coach=card): replay the card's
 	# moment; --replay_at=<s> stops that far into it, otherwise at its end.
 	if match_screen != null and _args.has("replay"):
 		await _play_replay(match_screen, String(_args["replay"]), float(_args.get("replay_at", "-1")))
+	if match_screen != null and match_screen.session != null and _args.has("exercise"):
+		await _play_exercise(match_screen, String(_args["exercise"]), int(_args.get("index", "0")),
+			String(_args.get("answer", "ideal")), float(_args.get("after", "2.5")))
 	if match_screen != null and _args.has("pause"):
 		match_screen._set_paused(true)
 	for _i in 6:

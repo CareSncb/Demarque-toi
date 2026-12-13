@@ -75,14 +75,30 @@ func assess(p: SimPlayer) -> Dictionary:
 	return out
 
 
+## How good it would be for `p` to stand at `point` now (tactical challenges):
+## the same judgement as assess(), with the player put there for a moment.
+func judge_point(p: SimPlayer, point: Vector2) -> Dictionary:
+	var saved_pos := p.pos
+	var saved_vel := p.vel
+	var saved_ideal := _last_ideal.duplicate()
+	p.pos = point
+	p.vel = Vector2.ZERO
+	var a := assess(p)
+	p.pos = saved_pos
+	p.vel = saved_vel
+	_last_ideal = saved_ideal
+	return a
+
+
 # --- Attack: offer a solution ------------------------------------------------
 
 func _support(p: SimPlayer, brain: TeamBrain, out: Dictionary) -> void:
 	var carrier := state.carrier()
 	var from := carrier.pos if carrier != null else state.ball.pos
-	var home := engine.anchor(p, "attack")
 	var prev: Vector2 = _last_ideal.get(p.id, p.pos)
-	var best_spot := engine.best_support_point(p, from, home, prev)
+	var search := engine.support_search(p, from, brain.phase == "transition_attack", prev)
+	var home: Vector2 = search["home"]
+	var best_spot := engine.best_support_point(p, from, home, search["current"], search["min_ahead"])
 	var ideal: Vector2 = best_spot["point"]
 	_last_ideal[p.id] = ideal
 	var best := engine.support_value(p, ideal, from, home)
@@ -95,6 +111,17 @@ func _support(p: SimPlayer, brain: TeamBrain, out: Dictionary) -> void:
 		and float(mine["open"]) < cfg.t("hidden_open") \
 		and float(best["open"]) - float(mine["open"]) > cfg.t("hidden_gain")
 	if hidden:
+		quality = minf(quality, cfg.t("quality_ok") - 0.15)
+	# Counter-attack: staying behind the ball is not an offensive solution.
+	var sign_x := state.attack_sign(p.team)
+	var counter_behind := float(search["min_ahead"]) > -INF and (from.x - p.pos.x) * sign_x > cfg.t("recovery_ahead") \
+		and p.vel.x * sign_x < cfg.t("closing_speed")
+	if counter_behind:
+		quality = minf(quality, cfg.t("quality_ok") - 0.15)
+	# Too far for a pass a child can make, however free the space is.
+	var far := carrier != null and carrier.team == p.team and p.pos.distance_to(from) > cfg.t("too_far_carrier") \
+		and ideal.distance_to(from) < cfg.t("too_far_carrier")
+	if far:
 		quality = minf(quality, cfg.t("quality_ok") - 0.15)
 	out["ideal"] = ideal
 	out["zone"] = sim.t("support_grid_step") * 1.2
@@ -126,7 +153,7 @@ func _support(p: SimPlayer, brain: TeamBrain, out: Dictionary) -> void:
 		out["issue"] = "too_close_mate"
 	elif hidden:
 		out["issue"] = "hidden"
-	elif dist > cfg.t("too_far_carrier"):
+	elif far or dist > cfg.t("too_far_carrier"):
 		out["issue"] = "too_far"
 	else:
 		out["issue"] = "better_spot"

@@ -89,6 +89,7 @@
   "run_margin": 0.12,
   "run_depth": 3.0,
   "run_duration": 3.0,
+  "counter_ahead": 3.0,
 
   "shape_shift_x": 0.45,
   "shape_shift_y": 0.35,
@@ -108,5 +109,7 @@
   "transition_window": 2.0,
 
   "team_skill_home": 0.6,
-  "team_skill_away": 0.6
+  "team_skill_away": 0.6,
+  "team_speed_home": 1.0,
+  "team_speed_away": 1.0
 }
