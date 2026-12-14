@@ -221,6 +221,9 @@ func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 		if time < best_time:
 			best_time = time
 			chaser = m
+	var intended := state.player(target_id)
+	if intended != null and engine.guides_pass(intended) and state.clock - float(state.pending_pass.time) < float(cfg.tuning.child_pass.prediction_seconds):
+		chaser = intended
 	var others_phase := shape_phase()
 	for m in mates:
 		m.mark_id = -1

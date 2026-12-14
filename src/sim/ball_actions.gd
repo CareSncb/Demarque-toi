@@ -31,6 +31,10 @@ func _strike_error(p: SimPlayer, base: float) -> float:
 func pass_to(p: SimPlayer, receiver: SimPlayer) -> bool:
 	if not can_kick(p):
 		return false
+	if not p.is_human and engine.guides_pass(receiver):
+		var plan := engine.child_pass_plan(receiver)
+		_send(p, plan.aim, plan.speed, receiver.id, true)
+		return true
 	var lead := receiver.pos
 	var speed := engine.pass_speed_for(p.pos.distance_to(lead))
 	for _i in 2:
@@ -50,15 +54,15 @@ func pass_to_point(p: SimPlayer, point: Vector2) -> bool:
 	return true
 
 
-func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int) -> void:
+func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided := false) -> void:
 	var dist := p.pos.distance_to(point)
 	var lift := 0.0
 	var lane := engine.lane_safety(p.pos, point, p.team, speed)
-	if dist > cfg.t("chip_distance") and lane < 0.4:
+	if not guided and dist > cfg.t("chip_distance") and lane < 0.4:
 		lift = cfg.t("chip_lift")
 		speed *= 0.85
 	var spread := cfg.t("pass_error")
-	if not p.traits.is_empty() and not p.is_human:
+	if not guided and not p.traits.is_empty() and not p.is_human:
 		var book: Dictionary = cfg.tuning.team_play
 		spread = float(book.pass_error[cfg.tuning.ai_level]) / float(p.traits.accuracy)
 		if p.facing.cross(point - p.pos) * float(p.traits.foot) < 0:
@@ -66,12 +70,26 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int) -> void
 		speed *= 1.0 + state.rng.randf_range(0.0, spread)
 		if receiver_id >= 0:
 			state.player(receiver_id).scanned_until = state.clock + float(book.scan_seconds)
-	var dir := (point - p.pos).normalized().rotated(_strike_error(p, spread))
+	var dir: Vector2
+	var requested := false
+	if guided:
+		# Angular noise grows with range. Limit the lateral error in metres instead.
+		var rules: Dictionary = cfg.tuning.child_pass
+		var axis := state.ball.pos.direction_to(point)
+		var cap := float(rules.max_error_m)
+		var miss := clampf(_strike_error(p, float(rules.aim_sigma_m)), -cap, cap)
+		dir = state.ball.pos.direction_to(point + axis.orthogonal() * miss)
+		requested = state.player(receiver_id).call_until > state.clock
+		state.player(receiver_id).call_until = -1.0
+	else:
+		dir = (point - p.pos).normalized().rotated(_strike_error(p, spread))
 	p.facing = dir
 	state.ball.kick(dir, speed, lift)
 	_after_strike(p)
 	state.pending_pass = {"from": p.id, "team": p.team, "target_id": receiver_id,
 		"time": state.clock, "point": point}
+	if requested:
+		state.pending_pass["requested"] = true
 	state.pending_shot = {}
 	p.set_action("pass", state.clock)
 	state.log_event("pass", p.team, p.id, {"to": receiver_id, "x": point.x, "y": point.y,

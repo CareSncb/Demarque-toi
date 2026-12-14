@@ -28,6 +28,7 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 	state.cfg = cfg
 	state.rng.seed = seed
 	engine = TacticalEngine.new(state)
+	engine.child_input = controller
 	actions = BallActions.new(state, engine)
 	ai = AIPlayerController.new(state, engine, actions)
 	brains = [TeamBrain.new(0, state, engine), TeamBrain.new(1, state, engine)]
@@ -120,6 +121,12 @@ func step(dt: float) -> void:
 
 
 func _think(dt: float) -> void:
+	if controller.take_call():
+		var child := human()
+		var owner := state.carrier()
+		if child != null and owner != null and owner != child and owner.team == child.team and engine.guides_pass(child):
+			child.call_until = state.clock + float(cfg.tuning.child_pass.call_window)
+			owner.think_timer = 0.0
 	if controller.assist_idle and controller.active and controller.move.is_zero_approx():
 		controller.idle_seconds += dt
 		if controller.idle_seconds >= cfg.t("assist_idle_seconds"):
@@ -129,6 +136,12 @@ func _think(dt: float) -> void:
 		# spot is automatic, or the match would wait for him forever.
 		if p.is_human and controller.active and p.job != "take":
 			_drive_human(p, dt)
+			continue
+		if _intended_child(p) and state.clock - float(state.pending_pass.time) < float(cfg.tuning.child_pass.prediction_seconds):
+			# Autopilot brakes to meet the pass. Manual input above always wins.
+			p.target = state.pending_pass.point
+			p.desired_speed = minf(p.max_speed, p.pos.distance_to(p.target) / dt)
+			p.wants_tackle = false
 			continue
 		if p.think_timer > 0.0:
 			continue
@@ -234,7 +247,7 @@ func _keep_in_bounds() -> void:
 
 func _tackles() -> void:
 	var c := state.carrier()
-	if c == null:
+	if c == null or state.clock < c.settle_until:
 		return
 	for p in state.players:
 		if p.wants_tackle and p.team != c.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range"):
@@ -294,6 +307,10 @@ func _guide_ball(p: SimPlayer, dt: float) -> void:
 	ball.vz = 0.0
 
 
+func _intended_child(p: SimPlayer) -> bool:
+	return engine.guides_pass(p) and state.pending_pass.get("target_id", -1) == p.id and state.pending_pass.get("team", -1) == p.team
+
+
 func _contacts() -> void:
 	var ball := state.ball
 	# A ball under the carrier's control can only be won by a tackle.
@@ -306,6 +323,8 @@ func _contacts() -> void:
 		if p.id == state.carrier_id or p.kick_cooldown > 0.0 or p.stun > 0.0:
 			continue
 		var reach := cfg.t("control_radius")
+		if _intended_child(p) and ball.height <= cfg.t("carry_close"):
+			reach = float(cfg.tuning.child_pass.control_reach)
 		var max_height := 1.0
 		var hands := p.is_keeper and cfg.flag("keeper_hands_in_area") and state.in_own_area(p.team, p.pos)
 		if hands:
@@ -332,6 +351,9 @@ func _contacts() -> void:
 		chance *= 1.0 - float(cfg.tuning.team_play.heavy_touch[cfg.tuning.ai_level]) / float(best.traits.accuracy)
 	if best.is_human and controller.active and not controller.move.is_zero_approx() and not shot_on:
 		chance = maxf(chance, cfg.t("receive_assist"))
+	if _intended_child(best):
+		var rules: Dictionary = cfg.tuning.child_pass
+		chance = 1.0 if engine.pressure_on(best) < float(rules.free_pressure) else maxf(chance, float(rules.control_floor))
 	if state.rng.randf() < chance:
 		_take_control(best, hands and shot_on)
 	else:
@@ -356,6 +378,16 @@ func _contacts() -> void:
 func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 	var ball := state.ball
 	var previous_owner := state.possession_team
+	p.settle_until = -1.0
+	if _intended_child(p):
+		if controller.assist_idle and state.pending_pass.get("requested", false):
+			# The child asked for this ball. Give them the full idle delay to play it.
+			controller.active = true
+			controller.idle_seconds = 0.0
+		p.settle_until = state.clock + float(cfg.tuning.child_pass.settle_seconds)
+		p.call_until = -1.0
+		# Cushion the first touch even if the child has released the stick.
+		ball.pos = p.pos + p.pos.direction_to(ball.pos) * cfg.t("carry_close")
 	p.assisted_by = -1
 	if not p.traits.is_empty() and not state.pending_pass.is_empty() and state.pending_pass.team == p.team:
 		_link_play(p)
@@ -394,6 +426,8 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 	elif previous_owner != p.team:
 		state.log_event("recovery", p.team, p.id)
 	if previous_owner != p.team:
+		if human_id >= 0:
+			human().call_until = -1.0
 		state.log_event("possession_change", p.team, p.id)
 	state.pending_pass = {}
 	state.pending_shot = {}
@@ -472,6 +506,8 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.carrier_id = -1
 	state.ball.place(spot)
 	for member in state.players:
+		member.call_until = -1.0
+		member.settle_until = -1.0
 		member.assisted_by = -1
 		member.run_kind = ""
 	var taker: SimPlayer = null

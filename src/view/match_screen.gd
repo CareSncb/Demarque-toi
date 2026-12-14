@@ -1052,7 +1052,8 @@ func _update_hud() -> void:
 		var skill := ""
 		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
 			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
-		controls.show_buttons(has_ball, can_tackle, skill)
+		var call_available := c != null and not has_ball and c.team == me.team and manager.engine.guides_pass(me)
+		controls.show_buttons(has_ball, can_tackle, skill, call_available)
 		controls.clear_sightlines(camera.unproject_position(ring.position), camera.unproject_position(ball_node.position))
 
 
@@ -1159,7 +1160,10 @@ func _on_pitch_tapped(screen_position: Vector2) -> void:
 ## PASSE button: to the teammate best placed in the running direction.
 func _on_pass_pressed() -> void:
 	var me := manager.human()
-	if me == null or manager.state.carrier_id != me.id:
+	if me == null:
+		return
+	if manager.state.carrier_id != me.id:
+		manager.controller.ask_for_ball()
 		return
 	var direction := manager.controller.move if manager.controller.move.length() > 0.2 else me.facing
 	var best: SimPlayer = null

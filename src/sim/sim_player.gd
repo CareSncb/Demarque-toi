@@ -15,6 +15,8 @@ var run_pivot := -1
 var run_base := Vector2.ZERO
 var run_retreat := 0.0
 var press_logged := -100.0
+var settle_until := -1.0
+var call_until := -1.0
 
 
 func begin_run(kind: String, pivot: SimPlayer, base: Vector2, clock: float) -> void:
@@ -132,16 +134,7 @@ func steer(dt: float, cfg: SimConfig) -> void:
 	var desired := Vector2.ZERO
 	if dist > 0.05:
 		desired = to_target / dist * wanted_speed
-	var change := desired - vel
-	var limit := cfg.t("accel") if desired.length() >= vel.length() else cfg.t("decel")
-	# Turning hard at speed costs grip: sharp turns accelerate less.
-	if vel.length() > 1.0 and desired.length() > 0.1:
-		var turn := vel.normalized().dot(desired.normalized())
-		limit *= lerpf(0.55, 1.0, (turn + 1.0) * 0.5)
-	var max_change := limit * dt
-	if change.length() > max_change:
-		change = change.normalized() * max_change
-	vel += change
+	vel = next_velocity(vel, desired, dt, cfg)
 	pos += vel * dt
 	var look := vel if vel.length() > 0.3 else dribble_dir
 	if look.length() > 0.01:
@@ -154,3 +147,17 @@ func tick_timers(dt: float) -> void:
 	kick_cooldown = maxf(0.0, kick_cooldown - dt)
 	tackle_cooldown = maxf(0.0, tackle_cooldown - dt)
 	stun = maxf(0.0, stun - dt)
+
+
+## Shared by the real movement and the read-only prediction of a pass.
+static func next_velocity(current: Vector2, desired: Vector2, dt: float, cfg: SimConfig) -> Vector2:
+	var change := desired - current
+	var limit := cfg.t("accel") if desired.length() >= current.length() else cfg.t("decel")
+	# Turning hard at speed costs grip: sharp turns accelerate less.
+	if current.length() > 1.0 and desired.length() > 0.1:
+		var turn := current.normalized().dot(desired.normalized())
+		limit *= lerpf(0.55, 1.0, (turn + 1.0) * 0.5)
+	var max_change := limit * dt
+	if change.length() > max_change:
+		change = change.normalized() * max_change
+	return current + change

@@ -51,6 +51,7 @@ static func restore(snap: Dictionary, config: SimConfig = null) -> MatchManager:
 	state.cfg = manager.cfg
 	manager.state = state
 	manager.engine = TacticalEngine.new(state)
+	manager.engine.child_input = manager.controller
 	manager.actions = BallActions.new(state, manager.engine)
 	manager.ai = AIPlayerController.new(state, manager.engine, manager.actions)
 	manager.brains = [TeamBrain.new(0, state, manager.engine), TeamBrain.new(1, state, manager.engine)]

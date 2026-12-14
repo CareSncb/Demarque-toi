@@ -6,6 +6,7 @@
   "position_label": "Choisis ton poste",
   "play": "JOUER",
   "pass": "PASSE",
+  "call_ball": "APPEL",
   "shoot": "TIR",
   "shield": "ABRI",
   "feint": "FEINTE",
@@ -28,7 +29,7 @@
     "manual_tip": "Tu diriges toujours ton joueur.",
     "assisted_tip": "Après une pause, le jeu t’aide.",
     "auto_tip": "Le niveau suit tes progrès.",
-    "gamepad": "A  Passe    X  Tir    B  Geste / Tacle    Start  Pause"
+    "gamepad": "A  Passe / Appel    X  Tir    B  Geste / Tacle    Start  Pause"
   },
   "home_team": "BRU",
   "away_team": "STA",

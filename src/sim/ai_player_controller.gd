@@ -208,6 +208,14 @@ func _carry(p: SimPlayer) -> void:
 		p.desired_speed = 0.0
 		if p.hold_timer < cfg.t("keeper_hold_time"):
 			return
+	var wants_ball := false
+	for mate in state.teammates(p):
+		if mate.call_until > state.clock:
+			wants_ball = true
+			break
+	if wants_ball:
+		decide_on_ball(p)
+		return
 	var giver := state.player(p.assisted_by)
 	if giver != null and giver.is_human and not p.traits.is_empty() and state.clock - p.received_at < float(cfg.tuning.team_play.wait) and engine.pressure_on(p) < 0.5:
 		p.target = p.pos
@@ -256,19 +264,31 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 	# Passes.
 	for mate in state.teammates(p):
 		var dist := p.pos.distance_to(mate.pos)
+		var guided := engine.guides_pass(mate) and not p.is_human
+		var called := guided and mate.call_until > state.clock
 		var breaking := mate.run_ready(p, state)
-		if (dist < 3.0 and not breaking) or dist > 24.0:
+		var minimum := float(cfg.tuning.child_pass.call_min_distance) if guided else 3.0
+		if (dist < minimum and (not breaking or guided)) or dist > 24.0:
 			continue
-		if not p.traits.is_empty() and not p.must_pass and not p.sees(mate.pos, state.clock, cfg.tuning.team_play):
+		if not called and not p.traits.is_empty() and not p.must_pass and not p.sees(mate.pos, state.clock, cfg.tuning.team_play):
 			continue
 		var lead := mate.pos + mate.vel * 0.5
 		if breaking:
 			lead = engine.clamp_to_pitch(mate.lead_on_route(state, dist / engine.pass_speed_for(dist)), 0.5)
 		var safety := engine.lane_safety(p.pos, lead, team, engine.pass_speed_for(dist))
+		if guided:
+			var plan := engine.child_pass_plan(mate)
+			lead = plan.aim
+			safety = plan.lane
+			if not plan.reachable or safety < float(cfg.tuning.child_pass.lane_min):
+				continue
 		var free := engine.free_at(mate, lead)
 		var success := safety * free
 		var gain := engine.threat(lead, team) - here
 		var value := success * (cfg.t("w_pass_base") + cfg.t("w_pass_gain") * gain) - (1.0 - success) * loss
+		if guided:
+			var assistance: Dictionary = cfg.tuning.child_pass
+			value += success * float(assistance.call_bonus if called else assistance.open_bonus)
 		if not p.traits.is_empty() and not mate.is_keeper:
 			var plays: Dictionary = cfg.tuning.team_play.plays
 			var bonus := 0.0

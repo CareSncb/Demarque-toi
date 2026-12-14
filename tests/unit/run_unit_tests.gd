@@ -5,6 +5,7 @@ extends SceneTree
 ## Exit code 0 when every test passes, 1 otherwise.
 
 const SUITES: Array[String] = [
+	"res://tests/unit/sim/test_targeted_pass.gd",
 	"res://tests/unit/sim/test_ball_physics.gd",
 	"res://tests/unit/sim/test_tactical_engine.gd",
 	"res://tests/unit/sim/test_team_brain.gd",

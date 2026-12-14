@@ -10,6 +10,7 @@ extends RefCounted
 
 var state: MatchState
 var cfg: SimConfig
+var child_input: PlayerController
 
 ## Ball path cached for the current tick (see ball_path()).
 var _path_tick := -1
@@ -96,6 +97,57 @@ func threat(point: Vector2, team: int) -> float:
 	var near := clampf(1.0 - dist / (cfg.length * 0.85), 0.0, 1.0)
 	var central := 1.0 - clampf(absf(point.y) / cfg.half_width, 0.0, 1.0) * 0.35
 	return pow(near, 1.4) * central
+
+
+func guides_pass(receiver: SimPlayer) -> bool:
+	return receiver.is_human and child_input != null and cfg.tuning.has("child_pass") and (child_input.manual or child_input.assist_idle)
+
+
+## Integrate the stick, braking and grass drag on the same ticks as the match.
+## Neither the real player nor the ball is moved by the prediction.
+func child_pass_plan(receiver: SimPlayer) -> Dictionary:
+	var rules: Dictionary = cfg.tuning.child_pass
+	var start := state.ball.pos
+	var pos := receiver.pos
+	var velocity := receiver.vel
+	var axis := start.direction_to(pos)
+	var stick := child_input.move if child_input.active else Vector2.ZERO
+	var pace := stick * receiver.max_speed
+	var power := float(rules.speed_base) + start.distance_to(pos) * float(rules.speed_per_m)
+	power += maxf(0.0, pace.dot(axis)) * float(rules.pace_factor) + absf(pace.cross(axis)) * float(rules.cross_factor)
+	var speed := minf(power, float(rules.max_speed))
+	var dt := cfg.t("fixed_dt")
+	var travel := 0.0
+	var distance := 0.0
+	var rolling := speed
+	var acceleration := cfg.t("rolling_decel")
+	var drag := cfg.t("rolling_drag")
+	var held := child_input.held
+	var hold := cfg.t("run_hold_seconds")
+	var initial := cfg.t("run_initial_speed")
+	var running := stick.length() >= cfg.t("run_threshold")
+	var reached := false
+	for i in ceili(float(rules.prediction_seconds) / dt):
+		travel += dt
+		var ramp := minf(1.0, (held + travel) / hold) if running else 0.0
+		velocity = SimPlayer.next_velocity(velocity, pace * lerpf(initial, 1.0, ramp), dt, cfg)
+		pos += velocity * dt
+		rolling = maxf(0.0, rolling - (acceleration + drag * rolling) * dt)
+		distance += rolling * dt
+		if distance >= start.distance_to(pos):
+			reached = true
+			break
+	var aim := clamp_to_pitch(pos, cfg.t("carry_close"))
+	var lane := lane_safety(start, aim, receiver.team, start.distance_to(aim) / travel)
+	# Do not choose a route that crosses a teammate standing in front of the receiver.
+	for mate in state.teammates(receiver):
+		if mate.id == state.carrier_id or mate.pos.distance_to(start) <= cfg.t("kick_reach"):
+			continue
+		var closest := Geometry2D.get_closest_point_to_segment(mate.pos, start, aim)
+		if closest.distance_to(mate.pos) < cfg.t("control_radius"):
+			lane = 0.0
+			break
+	return {"aim": aim, "speed": speed, "lane": lane, "reachable": reached and aim.distance_to(pos) < float(rules.control_reach)}
 
 
 ## Speed of a pass over `distance` metres.

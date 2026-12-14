@@ -20,6 +20,17 @@ var stride := 0.0
 var _pass_point: Variant = null
 var _shoot := false
 var _tackle := false
+var _call := false
+
+
+func ask_for_ball() -> void:
+	_call = true
+
+
+func take_call() -> bool:
+	var wanted := _call
+	_call = false
+	return wanted
 
 
 ## Sets the run direction (length 0..1). A non-zero move turns autopilot off.
@@ -53,12 +64,13 @@ func request_tackle() -> void:
 
 ## Everything the controller holds, to replay the same inputs later.
 func capture() -> Dictionary:
-	return {"held": held, "heading": last_heading, "age": flick_age, "skill": skill_left,
+	return {"call": _call, "held": held, "heading": last_heading, "age": flick_age, "skill": skill_left,
 		"recovery": recovery, "protect": protecting, "stride": stride, "manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
 
 
 ## Puts back what capture() returned.
 func restore(data: Dictionary) -> void:
+	_call = bool(data.get("call", false))
 	held = float(data.get("held", 0.0))
 	last_heading = data.get("heading", Vector2.ZERO)
 	flick_age = float(data.get("age", 0.0))
