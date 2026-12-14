@@ -18,6 +18,9 @@
   "turn_rate": 8.0,
   "arrive_radius": 1.5,
   "player_radius": 0.35,
+  "shoulder_closing_speed": 3.8,
+  "shoulder_recovery": 0.32,
+  "shoulder_transfer": 0.46,
   "bounds_margin": 1.0,
 
   "reaction_time": 0.3,

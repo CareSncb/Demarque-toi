@@ -14,10 +14,14 @@ var keep_seconds := 1.5
 ## Records the state of `state` at its current clock.
 func record(state: MatchState) -> void:
 	var marking := PackedByteArray()
+	var impacts := PackedVector2Array()
 	var positions := PackedVector2Array()
 	var facings := PackedVector2Array()
 	for p in state.players:
 		positions.append(p.pos)
+		var age := (state.clock - p.impact_at) / state.cfg.t("shoulder_recovery")
+		var pulse := smoothstep(0.0, 0.18, age) * (1.0 - smoothstep(0.18, 1.0, age))
+		impacts.append(p.impact * pulse)
 		var stance := 0
 		if p.job in ["cover", "mark", "keeper", "press"]:
 			stance = 1
@@ -34,7 +38,7 @@ func record(state: MatchState) -> void:
 		ball = state.restart.crossing
 	if not snapshots.is_empty() and state.clock < float(snapshots[-1]["t"]):
 		snapshots.clear()
-	snapshots.append({"hands": hands, "lineup": state.restart.get("lineup", false), "carrier": state.carrier_id, "t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
+	snapshots.append({"impacts": impacts, "hands": hands, "lineup": state.restart.get("lineup", false), "carrier": state.carrier_id, "t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
 	while snapshots.size() > 2 and float(snapshots[-1]["t"]) - float(snapshots[0]["t"]) > keep_seconds:
 		snapshots.pop_front()
 
@@ -73,10 +77,12 @@ func sample(t: float) -> Dictionary:
 	var positions := PackedVector2Array()
 	var facings := PackedVector2Array()
 	var velocities := PackedVector2Array()
+	var impacts := PackedVector2Array()
 	for i in a.size():
 		positions.append(a[i].lerp(b[i], w))
+		impacts.append(older.impacts[i].lerp(newer.impacts[i], w))
 		var facing := fa[i].lerp(fb[i], w)
 		facings.append(facing.normalized() if facing.length() > 0.001 else fb[i])
 		velocities.append((b[i] - a[i]) / span if t1 > t0 else Vector2.ZERO)
 	var ball: Vector3 = (older["ball"] as Vector3).lerp(newer["ball"], w)
-	return {"hands": older.get("hands", -1), "lineup": older.get("lineup", false), "carrier": older.get("carrier", -1), "pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}
+	return {"impacts": impacts, "hands": older.get("hands", -1), "lineup": older.get("lineup", false), "carrier": older.get("carrier", -1), "pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}

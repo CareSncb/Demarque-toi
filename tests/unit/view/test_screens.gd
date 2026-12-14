@@ -223,3 +223,26 @@ func test_goal_ripple_and_slow_motion_are_temporary() -> void:
 	assert_eq(effects.goal_focus(14.0), 0.0, "back to game speed")
 	assert_eq(float(effects._nets[1].get_shader_parameter("ripple")), 0.0, "net settles")
 	ground.free()
+
+
+func test_keeper_contact_only_on_confirmed_save() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 11)
+	screen.save.path = "user://keeper_contact_profile.json"
+	tree.root.add_child(screen)
+	var k := screen.avatars[screen.manager.state.keeper(1).id]
+	assert_true(k._keeper, "goalkeeper has a distinct stance")
+	var ball := k.gloves() + Vector3.RIGHT * 0.35
+	k.update_actions(2.0)
+	assert_eq(k.save_contact(ball), ball, "missed ball untouched")
+	k.register_save(2.0, false)
+	assert_true(k.save_contact(ball).is_equal_approx(k.gloves()), "catch at gloves")
+	k.register_save(2.0, true)
+	var hit := k.save_contact(ball)
+	assert_true(hit.distance_to(ball) > 0.01, "parry at palm")
+	k.update_actions(2.09)
+	assert_eq(k.save_contact(ball), ball, "rebound released")
+	k.clear_actions()
+	k.update_actions(2.0)
+	assert_eq(k.save_contact(ball), ball, "no stale catch after seeking")
+	screen.free()

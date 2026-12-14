@@ -743,3 +743,37 @@ func test_shot_direction_starts_at_the_ball() -> void:
 		var aim := s.opp_goal(team) + Vector2.DOWN
 		assert_true(m.actions.shoot(p, aim), "shot from a lateral touch")
 		assert_true(s.ball.vel.normalized().is_equal_approx(s.ball.pos.direction_to(aim)), "direction from ball to goal")
+
+
+func test_shoulder_collision_keeps_tangent_and_replays() -> void:
+	var m := Fx.match(7)
+	var s := m.state
+	s.restart = {}
+	s.clock = 4.0
+	var a := s.player(1)
+	var b := s.player(6)
+	a.pos = Vector2.ZERO
+	b.pos = Vector2(0.61, 0)
+	a.vel = Vector2(3, 2)
+	b.vel = Vector2(-2, 1)
+	var total := a.vel + b.vel
+	var energy := a.vel.length_squared() + b.vel.length_squared()
+	m._separate()
+	assert_true(is_equal_approx(a.pos.distance_to(b.pos), m.cfg.t("player_radius") * 2.0), "no overlap")
+	assert_true((a.vel + b.vel).is_equal_approx(total), "equal and opposite impulse")
+	assert_true(a.vel.length_squared() + b.vel.length_squared() < energy, "absorb impact")
+	assert_eq(a.vel.y, 2.0, "running along the contact is preserved")
+	assert_eq(a.impact, -b.impact, "opposite reactions")
+	assert_eq(a.impact_at, s.clock, "timestamp")
+	var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	m.run_seconds(0.5)
+	other.run_seconds(0.5)
+	assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "replay contact")
+	b.dives_until = s.clock + 0.4
+	a.vel = Vector2.RIGHT * 4
+	b.vel = Vector2.LEFT * 2
+	m._shoulder_contact(a, b, Vector2.RIGHT)
+	assert_eq(b.vel, Vector2.LEFT * 2, "do not redirect a dive")
+	b.dives_until = -1.0
+	m._shoulder_contact(a, b, Vector2.LEFT)
+	assert_eq(a.vel, Vector2.RIGHT * 4, "no impulse when separating")

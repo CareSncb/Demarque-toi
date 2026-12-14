@@ -414,6 +414,29 @@ func _separate() -> void:
 				var push := (delta / dist if dist > 0.001 else Vector2(1, 0)) * (min_gap - dist) * 0.5
 				a.pos -= push
 				b.pos += push
+				if a.team != b.team and state.in_play() and dist > 0.001:
+					_shoulder_contact(a, b, delta / dist)
+
+
+# Exchange momentum only along the contact normal. Preserve running along
+# the touchline and never start a second collision response during a dive.
+func _shoulder_contact(a: SimPlayer, b: SimPlayer, normal: Vector2) -> void:
+	var closing := (a.vel - b.vel).dot(normal)
+	if closing < cfg.t("shoulder_closing_speed"):
+		return
+	if state.clock - maxf(a.impact_at, b.impact_at) < cfg.t("shoulder_recovery"):
+		return
+	if _sliding(a) or _sliding(b) or maxf(a.dives_until, b.dives_until) > state.clock:
+		return
+	if a.has_gloves_on_ball or b.has_gloves_on_ball:
+		return
+	var impulse := normal * closing * cfg.t("shoulder_transfer")
+	a.vel -= impulse
+	b.vel += impulse
+	a.impact = -impulse
+	b.impact = impulse
+	a.impact_at = state.clock
+	b.impact_at = state.clock
 
 
 func _keep_in_bounds() -> void:

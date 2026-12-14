@@ -21,11 +21,18 @@ var _pending: Array[Dictionary] = []
 var _busy_until := -1.0
 var _gesture_facing := Vector2.ZERO
 var _signal_weight := 0.0
+var _brace_at := -100.0
+var _brace_normal := Vector2.ZERO
+var _save_time := -100.0
+var _parry := false
+var _keeper := false
+var _stance := 0.0
 
 
 ## Builds the look of `player` in `team`'s kit.
 func setup(id: int, player: PlayerData, team: TeamData, top_speed: float) -> void:
 	sim_id = id
+	_keeper = player != null and player.slot == "gk"
 	max_speed = top_speed
 	scale = Vector3.ONE * GameData.view("player_scale")
 	rig = MangaRig.new()
@@ -96,6 +103,34 @@ func update_actions(view_time: float) -> void:
 		rig.set_expression("neutral")
 
 
+# The delayed view lets a runner set the shoulder just before impact.
+func prepare_contact(at: float, impulse: Vector2) -> void:
+	_brace_at = at
+	_brace_normal = -impulse.normalized()
+
+
+# The simulation has already resolved the catch before this delayed frame.
+# Blend only around a confirmed contact. Missed shots keep their exact path.
+func register_save(at: float, parried: bool) -> void:
+	_save_time = at
+	_parry = parried
+
+
+func save_contact(ball: Vector3) -> Vector3:
+	var age := _time - _save_time
+	var window := 0.075 if age < 0.0 else 0.052
+	if absf(age) >= window or (age > 0.0 and not _parry):
+		return ball
+	var meet := gloves()
+	if _parry:
+		var left := rig._bone_world("hand_l")
+		var right := rig._bone_world("hand_r")
+		var palm := left if ball.distance_squared_to(left) < ball.distance_squared_to(right) else right
+		meet = palm + Vector3(_heading.x, 0.0, _heading.y) * GameData.view("ball_radius")
+		meet.y = maxf(meet.y, GameData.view("ball_radius"))
+	return ball.lerp(meet, 1.0 - smoothstep(0.0, window, absf(age)))
+
+
 func gloves() -> Vector3:
 	var centre := (rig._bone_world("hand_l") + rig._bone_world("hand_r")) * 0.5
 	if gesture.get("action", "") == "roll_out":
@@ -104,7 +139,7 @@ func gloves() -> Vector3:
 	return centre
 
 
-func animate(ball: Vector3, defending := false, holding := false, calling := false) -> void:
+func animate(ball: Vector3, defending := false, holding := false, calling := false, impact := Vector2.ZERO) -> void:
 	rig.animation_tree.advance(_dt)
 	var target := ball
 	if not gesture.is_empty() and gesture.has("aim"):
@@ -112,9 +147,20 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 	pose.gaze(target, _dt, _lean)
 	_signal_weight = move_toward(_signal_weight, 1.0 if calling else 0.0, _dt * 6.0)
 	if gesture.is_empty():
-		if defending and not holding:
-			pose.ready_stance(1.0 - smoothstep(0.55, 0.96, _speed / max_speed))
+		var ready := 1.0 - smoothstep(0.45, 0.90, _speed / max_speed) if defending and not holding else 0.0
+		_stance = lerpf(_stance, ready, 1.0 - exp(-_dt * 14.0))
+		if _stance > 0.01:
+			if _keeper:
+				pose.ready_stance(_stance)
+			else:
+				pose.jockey(_stance, _local.x)
 		pose.stride(_local, _speed, _dt, _hz)
+		var age := _time - _brace_at
+		if age >= -0.115 and age < 0.075 and not holding:
+			var brace := smoothstep(-0.115, -0.01, age) * (1.0 - smoothstep(0.0, 0.075, age))
+			pose.set_shoulder(-_heading.cross(_brace_normal), brace)
+		if not impact.is_zero_approx() and not holding:
+			pose.absorb(Vector2(-_heading.cross(impact), _heading.dot(impact)))
 		if holding:
 			pose.cradle(1.0)
 		elif _signal_weight > 0.0:
@@ -123,8 +169,8 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		pose.dive(gesture, _time, holding, ball)
 	elif gesture.action == "roll_out":
 		pose.distribute(_time - float(gesture.contact_at))
-	elif gesture.action == "save" and holding:
-		pose.cradle(1.0)
+	elif gesture.action == "save":
+		pose.gather(gesture, _time, holding)
 	elif gesture.has("move"):
 		var progress := clampf((_time - float(gesture.start)) / float(gesture.duration), 0.0, 1.0)
 		pose.duel(gesture.move, float(gesture.get("side", 1.0)), progress, ball)
@@ -165,9 +211,12 @@ func is_busy() -> bool:
 ## Forgets queued and playing gestures (the shown time jumps: replay).
 func clear_actions() -> void:
 	_pending.clear()
+	_save_time = -100.0
+	_brace_at = -100.0
 	pose.reset()
 	_heading = Vector2.ZERO
 	_signal_weight = 0.0
+	_stance = 0.0
 	_lean = 0.0
 	_time = -1.0
 	gesture = {}

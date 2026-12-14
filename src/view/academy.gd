@@ -4,6 +4,7 @@ var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 var _indices := PackedInt32Array()
+var _shadow_indices := PackedInt32Array()
 var _box := BoxMesh.new()
 var _round := SphereMesh.new()
 var _rng := RandomNumberGenerator.new()
@@ -22,8 +23,13 @@ func _piece(at: Vector3, size: Vector3, tint: String, rounded := false, roll := 
 		_points.append(at + rotation * (vertices[i] * size))
 		_normals.append(rotation * (normals[i] / size).normalized())
 		_colors.append(color)
+	# Keep roofs, boards, benches, poles and terraces in the shadow pass.
+	# Tiny crowd features and distant foliage never reach the playing area.
+	var casts := not rounded and maxf(size.x, maxf(size.y, size.z)) >= 1.0
 	for i in indices:
 		_indices.append(start + i)
+		if casts:
+			_shadow_indices.append(start + i)
 
 
 func _tree(x: float, z: float, s: float) -> void:
@@ -35,8 +41,11 @@ func _tree(x: float, z: float, s: float) -> void:
 		var at := Vector3(orientation * float(j - 1) * 0.81, 2.7 + j * _rng.randf_range(0.52, 0.8), j * -0.22)
 		if j > 2:
 			at = Vector3(_rng.randf_range(-1.6, 1.6), _rng.randf_range(3.1, 4.6), _rng.randf_range(-1.2, 1.2))
-		_piece(base + at * s, Vector3(2.45, 2.8, 2.5) * s, tint, true, _rng.randf_range(-0.55, 0.55))
-	_piece(base + Vector3(0.8, 0.02, 0.45), Vector3(4.5, 0.04, 2.1) * s, "345f49", true)
+		var roll := _rng.randf_range(-0.55, 0.55)
+		if j < 5 or GameData.quality()["outline"]:
+			_piece(base + at * s, Vector3(2.45, 2.8, 2.5) * s, tint, true, roll)
+	if not GameData.quality()["sun_shadows"]:
+		_piece(base + Vector3(0.8, 0.02, 0.45), Vector3(4.5, 0.04, 2.1) * s, "345f49", true)
 
 
 func _parent(x: float, z: float, i: int, floor_y: float) -> void:
@@ -99,8 +108,9 @@ func _dugout(x: float, z: float, color: String) -> void:
 
 func build(cfg: SimConfig) -> MeshInstance3D:
 	_rng.seed = 271
-	_round.radial_segments = 7
-	_round.rings = 3
+	var high := bool(GameData.quality()["outline"])
+	_round.radial_segments = 7 if high else 6
+	_round.rings = 3 if high else 2
 	_shapes = [_box.surface_get_arrays(0), _round.surface_get_arrays(0)]
 	var x := cfg.half_length + GameData.view("board_distance")
 	var z := cfg.half_width + GameData.view("board_distance")
@@ -156,5 +166,19 @@ func build(cfg: SimConfig) -> MeshInstance3D:
 	node.name = "Academy"
 	node.mesh = mesh
 	node.material_override = mat
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if GameData.quality()["sun_shadows"]:
+		var proxy := MeshInstance3D.new()
+		proxy.name = "StandShadows"
+		var proxy_mesh := ArrayMesh.new()
+		var shadow := []
+		shadow.resize(Mesh.ARRAY_MAX)
+		var points := PackedVector3Array()
+		for index in _shadow_indices:
+			points.append(_points[index])
+		shadow[Mesh.ARRAY_VERTEX] = points
+		proxy_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, shadow)
+		proxy.mesh = proxy_mesh
+		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		node.add_child(proxy)
 	return node

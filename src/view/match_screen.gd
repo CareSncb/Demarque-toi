@@ -969,9 +969,11 @@ func render(delta: float) -> void:
 			# Half-open hips: keep running while watching the passer.
 			watch = velocities[i].normalized().slerp(watch.normalized(), 0.38)
 		avatar.show_motion(positions[i], facings[i], velocities[i], watch)
-		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3)
+		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3, view.impacts[i])
 		if view.hands == i:
 			displayed = avatar.gloves()
+		elif view.hands == -1 and avatar._keeper:
+			displayed = avatar.save_contact(displayed)
 		_shadows.set_instance_transform(i, Transform3D(Basis.IDENTITY, avatar.position + Vector3.UP * 0.012))
 		if view.hands == -1 and not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
 			var age := absf(view_time - float(avatar.gesture["contact_at"]))
@@ -1062,6 +1064,9 @@ func _gesture(p: SimPlayer) -> Dictionary:
 		plan.full_duration = plan.duration
 		plan.skip = 0.0
 		plan.facing = p.slide_dir
+	if p.action == "save":
+		plan.catch_height = clampf(start.y + GameData.view("ball_radius"), 0.12, 1.65)
+		plan.facing = Vector2(s.attack_sign(p.team), 0.0)
 	if p.action == "dive":
 		plan.start = p.action_time
 		plan.contact_at = p.action_time + p.save_lead
@@ -1100,6 +1105,8 @@ func _gesture(p: SimPlayer) -> Dictionary:
 func _collect_actions() -> void:
 	var state := manager.state
 	for p in state.players:
+		if p.impact_at == state.clock:
+			avatars[p.id].prepare_contact(p.impact_at, p.impact)
 		if p.action_time != _last_action_time[p.id]:
 			_last_action_time[p.id] = p.action_time
 			if ActionAnimator.has_clip(p.action):
@@ -1110,7 +1117,9 @@ func _collect_actions() -> void:
 		_events_seen += 1
 		_sound_queue.append(e)
 		_effects.record(e, state)
-		if e["type"] == "goal":
+		if e["type"] == "save":
+			avatars[int(e.player)].register_save(state.clock, e.get("parried", false))
+		elif e["type"] == "goal":
 			var scorers: int = e["team"]
 			for p in state.players:
 				var kind := "celebrate" if p.team == scorers else "dejected"

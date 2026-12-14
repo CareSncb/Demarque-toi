@@ -68,6 +68,8 @@ static func _environment(root: Node3D) -> void:
 	sun.light_color = Color("#ffe4b9")
 	sun.light_energy = 1.08
 	sun.shadow_enabled = GameData.quality()["sun_shadows"]
+	if not GameData.quality()["outline"]:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_bias = 0.035
 	sun.shadow_normal_bias = 0.7
 	sun.directional_shadow_max_distance = 48.0

@@ -125,3 +125,19 @@ func test_roll_uses_distance_and_kickoff_is_a_cut() -> void:
 	buffer.record(state)
 	assert_eq(buffer.sample(state.clock - 0.01).pos[0], Vector2(12, 0), "no sliding")
 	assert_eq(buffer.sample(state.clock).vel[0], Vector2.ZERO, "no speed spike")
+
+
+func test_shoulder_motion_is_interpolated_and_fades() -> void:
+	var state := Fx.state_with([{"team": 0, "pos": Vector2.ZERO}])
+	var buffer := SnapshotBuffer.new()
+	state.clock = 1.0
+	state.player(0).impact_at = state.clock
+	state.player(0).impact = Vector2.RIGHT * 2.0
+	buffer.record(state)
+	state.clock += 0.06
+	buffer.record(state)
+	var mid: Vector2 = buffer.sample(1.03).impacts[0]
+	assert_near(mid.x, 1.0, 0.01, "impact blends between physics frames")
+	state.clock += state.cfg.t("shoulder_recovery")
+	buffer.record(state)
+	assert_eq(buffer.sample(state.clock).impacts[0], Vector2.ZERO, "recovery")
