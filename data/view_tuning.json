@@ -16,12 +16,24 @@
   "head_turn_limit": 0.83,
   "kick_prepare": 0.145,
   "kick_follow": 0.19,
+  "duel_variants": {
+    "stepover": {"clip":"skill_over", "duration":0.62, "lead":0.10, "lean":0.31},
+    "elastico": {"clip":"skill_elastico", "duration":0.55, "lead":0.09, "lean":0.26},
+    "cutback": {"clip":"skill_cruyff", "duration":0.58, "lead":0.11, "lean":0.27},
+    "roulette": {"clip":"skill_roulette", "duration":0.68, "lead":0.11, "lean":0.12},
+    "shield": {"clip":"control", "duration":0.48, "lead":0.08, "lean":0.18}
+  },
+  "duel_zoom": 4.8,
+  "shot_zoom": 5.4,
+  "shot_curve_angle": 0.43,
+  "shot_follow": 0.36,
   "strike_variants": {
     "inside":   {"clip":"pass", "open":1.10, "reach":0.30, "lift":0.09, "swing":0.31, "lean":0.14},
     "lateral":  {"clip":"pass", "open":1.22, "reach":0.26, "lift":0.08, "swing":0.30, "lean":0.19},
     "through":  {"clip":"pass", "open":0.55, "reach":0.37, "lift":0.10, "swing":0.36, "lean":0.18},
     "long":     {"clip":"pass", "open":0.39, "reach":0.42, "lift":0.12, "swing":0.49, "lean":0.22},
-    "power":    {"clip":"shot", "open":0.06, "reach":0.51, "lift":0.14, "swing":0.66, "lean":0.30},
+    "power":    {"clip":"tech_shot_power", "open":0.06, "reach":0.51, "lift":0.14, "swing":0.66, "lean":0.30},
+    "curve":    {"clip":"tech_shot_curve", "open":0.49, "reach":0.46, "lift":0.11, "swing":0.54, "lean":0.24},
     "placed":   {"clip":"shot", "open":0.70, "reach":0.39, "lift":0.10, "swing":0.42, "lean":0.19},
     "receive":  {"clip":"control", "open":0.93, "reach":0.24, "lift":0.09, "swing":0.12, "lean":0.10},
     "intercept":{"clip":"control", "open":0.54, "reach":0.39, "lift":0.09, "swing":0.12, "lean":0.15}

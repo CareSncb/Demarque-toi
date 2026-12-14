@@ -17,6 +17,7 @@ var run_retreat := 0.0
 var press_logged := -100.0
 var settle_until := -1.0
 var call_until := -1.0
+var skill_side := 1.0
 
 
 func begin_run(kind: String, pivot: SimPlayer, base: Vector2, clock: float) -> void:

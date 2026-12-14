@@ -14,7 +14,7 @@ const CLIPS := {
 	"save": {"state": "save", "clip": "tech_save_catch"},
 	"dive": {"state": "save", "clip": "tech_save_dive"},
 	"beaten": {"state": "react_hit", "clip": ""},
-	"feint": {"state": "technique", "clip": "skill_cruyff"},
+	"feint": {"state": "technique", "clip": "skill_elastico"},
 	"celebrate": {"state": "celebrate", "clip": ""},
 	"dejected": {"state": "dejected", "clip": ""},
 }
@@ -28,11 +28,14 @@ var min_speedup := 0.55
 
 ## True when `action` has an animation.
 static func has_clip(action: String) -> bool:
-	return CLIPS.has(action)
+	return CLIPS.has(action) or GameData.read("view_tuning.json").duel_variants.has(action)
 
 
 ## Clip name used for `action`.
 static func clip_for(action: String) -> String:
+	var moves: Dictionary = GameData.read("view_tuning.json").duel_variants
+	if moves.has(action):
+		return moves[action].clip
 	var entry: Dictionary = CLIPS.get(action, {})
 	var clip := String(entry.get("clip", ""))
 	return clip if not clip.is_empty() else String(entry.get("state", ""))
@@ -42,6 +45,14 @@ static func clip_for(action: String) -> String:
 ## {state, clip, start, duration}. The clip is shortened (down to min_speedup
 ## of its length) so its contact comes no later than view_delay after start.
 func plan(action: String, action_time: float, variant: String = "", foot: String = "right") -> Dictionary:
+	var moves: Dictionary = GameData.read("view_tuning.json").duel_variants
+	var move := "elastico" if action == "feint" else action
+	if moves.has(move):
+		var spec: Dictionary = moves[move]
+		var prep := minf(view_delay, float(spec.lead))
+		return {"state": "technique", "clip": spec.clip, "action": action, "move": move,
+			"foot": foot, "variant": "", "contact_at": action_time, "skip": 0.0,
+			"start": action_time - prep, "duration": spec.duration, "full_duration": spec.duration}
 	var entry: Dictionary = CLIPS.get(action, {})
 	var clip := clip_for(action)
 	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"].get(variant, {})
@@ -55,6 +66,9 @@ func plan(action: String, action_time: float, variant: String = "", foot: String
 	var duration := length
 	if contact > 0.0 and length * contact > view_delay:
 		duration = maxf(view_delay / contact, length * min_speedup)
+	if action == "shot" and not style.is_empty():
+		# Preserve a full follow-through, even when the wind-up starts before the buffer.
+		duration = GameData.view("shot_follow") / maxf(0.1, 1.0 - contact)
 	var lead := duration * contact
 	# When the clip needs more lead than the buffer contains, seek past its
 	# first frames. The remaining frames still play at the capped speed.
@@ -76,6 +90,12 @@ static func choose(action: String, distance: float, alignment: float, speed: flo
 	if distance >= GameData.view("long_pass_metres"):
 		return "long"
 	return "lateral" if absf(alignment) < GameData.view("lateral_cosine") else "inside"
+
+
+static func shot_style(distance: float, speed: float, direction: Vector2) -> String:
+	if absf(direction.normalized().y) >= GameData.view("shot_curve_angle"):
+		return "curve"
+	return choose("shot", distance, 1.0, speed, false)
 
 
 static func kicking_foot(direction: Vector2, offset: Vector2, preferred: String = "right") -> String:

@@ -927,7 +927,12 @@ func render(delta: float) -> void:
 	else:
 		# During a correction the camera keeps the child AND the right place in view.
 		var focus := human_pos.lerp(marker.ideal(), 0.5) if marker.is_showing() else human_pos
-		camera.follow(Vector2(displayed.x, displayed.z), focus, delta, human_pos, _effects.goal_focus(view_time))
+		var zoom := 0.0
+		if me != null:
+			var gesture := avatars[me.id].gesture
+			if gesture.has("move") or gesture.get("action", "") == "shot":
+				zoom = GameData.view("duel_zoom" if gesture.has("move") else "shot_zoom")
+		camera.follow(Vector2(displayed.x, displayed.z), focus, delta, human_pos, _effects.goal_focus(view_time), zoom)
 	_update_hud()
 
 
@@ -964,6 +969,8 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var target: Vector2 = s.pending_pass.get("point", s.opp_goal(p.team))
 	var space := int(s.pending_pass.get("target_id", 0)) == -1
 	var variant := ActionAnimator.choose(p.action, from.distance_to(target), previous.dot(dir), p.vel.length(), space)
+	if p.action == "shot":
+		variant = ActionAnimator.shot_style(from.distance_to(target), p.vel.length(), dir)
 	if variant == "receive" and not s.events.is_empty():
 		for i in range(s.events.size() - 1, -1, -1):
 			var e := s.events[i]
@@ -975,6 +982,9 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var plan := animator.plan(p.action, p.action_time, variant, foot)
 	plan["facing"] = dir
 	plan["velocity"] = p.vel
+	if plan.has("move"):
+		plan["side"] = p.skill_side
+		plan["facing"] = Vector2.ZERO
 	if variant.is_empty():
 		return plan
 	var radius := GameData.view("ball_radius")

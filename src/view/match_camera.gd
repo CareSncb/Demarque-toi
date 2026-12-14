@@ -17,7 +17,7 @@ func setup() -> void:
 
 
 ## Follows a weighted point between the ball and the child's player.
-func follow(ball: Vector2, human: Vector2, delta: float, child: Variant = null, goal := 0.0) -> void:
+func follow(ball: Vector2, human: Vector2, delta: float, child: Variant = null, goal := 0.0, action_zoom := 0.0) -> void:
 	var weight := lerpf(GameData.view("camera_follow_ball"), 0.95, goal)
 	var wanted := lerpf(human.x, ball.x, weight)
 	var limit := GameData.view("camera_x_limit") + 5.0 * goal
@@ -26,7 +26,7 @@ func follow(ball: Vector2, human: Vector2, delta: float, child: Variant = null, 
 	_place(_target_x)
 	var actual: Vector2 = human if child == null else child
 	var close := 1.0 - smoothstep(3.0, 11.0, ball.distance_to(actual))
-	var target := GameData.view("camera_fov") - 2.7 * close - 5.0 * goal
+	var target := GameData.view("camera_fov") - 2.7 * close - maxf(5.0 * goal, action_zoom)
 	# Fit both feet and heads using the camera-space frustum, even on narrow screens.
 	var viewport_size := get_viewport().get_visible_rect().size
 	var aspect := viewport_size.x / maxf(1.0, viewport_size.y)

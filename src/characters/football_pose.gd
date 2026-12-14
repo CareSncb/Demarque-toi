@@ -111,22 +111,100 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 		_leg(side, toe, 0.0, amount)
 
 
+## The base clip supplies the turn and steps. Align the free boot to the
+## live ball in skeleton space, leaving the planted leg on the original clip.
+func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
+	var spec: Dictionary = GameData.read("view_tuning.json").duel_variants[move]
+	var weight := smoothstep(0.0, 0.21, t) * (1.0 - smoothstep(0.71, 1.0, t))
+	var side := -exit_side
+	var fake := sin(TAU * t)
+	var lean := -side * float(spec.lean) * fake
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin.y = 0.84 - 0.045 * sin(t * PI)
+	hips.origin.x = lean * 0.21
+	_place(pelvis, hips, weight)
+	_turn("spine_01", Vector3.BACK, lean, weight)
+	_turn("spine_02", Vector3.UP, -side * fake * 0.36, weight)
+	_turn("Head", Vector3.BACK, -lean * 0.55, weight)
+	if move == "roulette":
+		# Keep the original root rotation, including the switch between the soles.
+		_turn("spine_01", Vector3.RIGHT, 0.23, weight)
+		return
+	var arm := "r" if side > 0 else "l"
+	var upper := int(bones["upperarm_" + arm])
+	var outward := Vector3(-side, -0.5, 0.35 * fake)
+	_aim(upper, bones["lowerarm_" + arm], sk.get_bone_global_pose(upper).origin + outward, weight * 0.8)
+	if move == "shield":
+		_turn("spine_02", Vector3.UP, side * 0.65, weight)
+		return
+	var local := sk.to_local(ball)
+	var toe := Vector3(clampf(local.x, -0.22, 0.22), 0.07, clampf(local.z, 0.04, 0.52))
+	var sweep := smoothstep(0.14, 0.70, t)
+	var arc := sin(sweep * PI)
+	var yaw := 0.0
+	match move:
+		"stepover":
+			toe.x += side * lerpf(-0.15, 0.32, sweep)
+			toe.y += 0.30 * arc
+			toe.z += 0.14 * arc
+			yaw = side * arc * 0.56
+		"elastico":
+			toe.x += side * 0.14 * cos(sweep * PI)
+			toe.y += 0.05 * arc
+			toe.z -= 0.09
+			yaw = side * (0.50 - sweep)
+		"cutback":
+			toe.z = lerpf(0.48, -0.19, sweep)
+			toe.y += 0.19 * arc
+			toe.x = side * (0.18 + arc * 0.13)
+			yaw = side * 0.78 * arc
+	_leg("l" if side > 0 else "r", toe, yaw, weight)
+	# Plant the other foot during the sweep. Release before the next running step.
+	var brace := smoothstep(0.13, 0.29, t) * (1.0 - smoothstep(0.48, 0.68, t))
+	var support := Vector3(-side * 0.17, 0.022, 0.11)
+	if brace > 0.0:
+		if not _plants.has("brace"):
+			_plants["brace"] = sk.to_global(support + Vector3.BACK * 0.26)
+		var fixed: Vector3 = sk.to_local(_plants["brace"])
+		support.z = clampf(fixed.z, -0.32, 0.42)
+		support.x = clampf(fixed.x, support.x - 0.10, support.x + 0.10)
+		_leg(arm, support, 0.0, brace)
+	else:
+		_plants.erase("brace")
+
+
 func strike(plan: Dictionary, elapsed: float) -> void:
 	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][plan["variant"]]
 	var left: bool = plan["foot"] == "left"
 	var sign_x := 1.0 if left else -1.0
 	var prepare := GameData.view("kick_prepare")
-	var follow := GameData.view("kick_follow")
+	var shooting: bool = plan.action == "shot"
+	var follow := GameData.view("shot_follow" if shooting else "kick_follow")
 	var factor := smoothstep(-prepare, -prepare * 0.25, elapsed) * (1.0 - smoothstep(follow * 0.48, follow, elapsed))
 	var swing := sin(clampf(elapsed / prepare, -1.0, 1.0) * PI * 0.5)
 	var control: bool = plan["action"] == "control"
 	var reach := float(style["reach"]) + float(style["swing"]) * swing * (-1.0 if control else 0.65)
 	var lift := float(style["lift"]) + swing * swing * float(style["swing"]) * 0.55
 	var toe := Vector3(sign_x * (0.17 + float(style["open"]) * 0.085), lift, reach)
+	var wind := 1.0 - smoothstep(-prepare * 0.65, 0.0, elapsed)
+	var finish := sin(PI * clampf(elapsed / follow, 0.0, 1.0))
+	if shooting:
+		var drive: bool = plan.variant == "power"
+		var curl: bool = plan.variant == "curve"
+		toe.z = float(style.reach) - wind * (1.15 if drive else 0.85) + finish * 0.26
+		toe.y = float(style.lift) + wind * 0.34 + finish * (0.58 if drive else 0.38)
+		toe.x += sign_x * (wind * 0.08 - finish * (0.48 if curl else 0.18))
+		_turn("Head", Vector3.RIGHT, 0.17 * wind - 0.10 * finish, factor)
 	var pelvis := int(bones["pelvis"])
 	var pose := sk.get_bone_global_pose(pelvis)
 	pose.origin = Vector3(-sign_x * 0.04, 0.865, 0.02)
+	if shooting:
+		pose.origin.y += -0.055 * wind + 0.055 * finish
+		pose.basis = Basis(Vector3.UP, sign_x * (finish * 0.43 - wind * 0.30)) * pose.basis
 	_place(pelvis, pose, factor)
+	if shooting:
+		_turn("spine_01", Vector3.RIGHT, 0.30 * finish - 0.16 * wind, factor)
 	_turn("spine_01", Vector3.BACK, sign_x * float(style["lean"]), factor)
 	_turn("spine_02", Vector3.UP, sign_x * (0.23 + swing * 0.26), factor)
 	for arm: String in ["l", "r"]:
@@ -134,6 +212,9 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 		var outward := 1.0 if arm == "l" else -1.0
 		var counter := outward != sign_x
 		var dir := Vector3(outward * (0.95 if counter else 0.48), -0.55, (0.3 if counter else -0.45))
+		if shooting:
+			dir.y += (0.48 if counter else 0.20) * (wind + finish)
+			dir.z += (1.0 if counter else -1.0) * (wind - finish)
 		_aim(i, bones["lowerarm_" + arm], sk.get_bone_global_pose(i).origin + dir, factor)
 	_leg("l" if left else "r", toe, sign_x * float(style["open"]), factor)
 	var support := Vector3(-sign_x * 0.17, 0.017, 0.09)

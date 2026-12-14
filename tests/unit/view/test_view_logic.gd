@@ -83,3 +83,26 @@ func test_foot_and_style_and_short_buffer() -> void:
 	var plan := animator.plan("dive", 3.0)
 	assert_near(plan["start"], 2.85, 0.001, "start within buffer")
 	assert_near(plan["start"] + plan["full_duration"] * 0.625 - plan["skip"], 3.0, 0.001, "seek to recover contact")
+
+
+func test_duel_and_shot_clips_have_distinct_timing() -> void:
+	var animator := ActionAnimator.new()
+	var library: AnimationLibrary = load(MangaRig.LIBRARY_PATH)
+	for action: String in ["stepover", "elastico", "cutback", "roulette", "shield", "feint"]:
+		var plan := animator.plan(action, 2.0)
+		assert_true(ActionAnimator.has_clip(action) and library.has_animation(plan.clip), "duel clip " + action)
+		assert_true(plan.start <= 2.0 and plan.start >= 2.0 - animator.view_delay, "visible wind-up")
+	assert_eq(ActionAnimator.shot_style(3, 0, Vector2.RIGHT), "placed", "close finish")
+	assert_eq(ActionAnimator.shot_style(8, 0, Vector2.LEFT), "power", "long shot")
+	assert_eq(ActionAnimator.shot_style(5, 3, Vector2(1,-1)), "curve", "angled shot")
+	var clips := {}
+	for variant: String in ["placed", "power", "curve"]:
+		var clip: String = GameData.read("view_tuning.json").strike_variants[variant].clip
+		var animation := library.get_animation(clip)
+		var contact := float(animation.get_meta("contact"))
+		animator.clip_info[clip] = {"length": animation.length, "contact": contact}
+		var plan := animator.plan("shot", 3.0, variant)
+		clips[plan.clip] = true
+		assert_near(plan.start + plan.full_duration * contact - plan.skip, 3.0, 0.001, "contact remains on time")
+		assert_near(plan.start + plan.duration - 3.0, GameData.view("shot_follow"), 0.001, "unclipped follow-through")
+	assert_eq(clips.size(), 3, "three different animations")

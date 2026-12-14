@@ -281,3 +281,36 @@ func test_pass_in_flight_prepares_one_runner_and_replays() -> void:
 	m.run_seconds(6.0)
 	restored.run_seconds(6.0)
 	assert_eq(m.state.state_hash(), restored.state.state_hash(), "replay an active run")
+
+
+func test_duel_selects_a_move_and_keeps_the_ball_close() -> void:
+	for kind: String in ["stepover", "roulette", "elastico", "cutback"]:
+		var m := MatchManager.new()
+		m.setup(7, "FWD", Difficulty.load_default().sim_config(0), "manual")
+		var p := m.human()
+		var dt := m.cfg.t("fixed_dt")
+		m.state.restart = {}
+		p.pos = Vector2.ZERO
+		p.facing = Vector2.RIGHT
+		m.state.carrier_id = p.id
+		m.state.ball.place(Vector2.RIGHT * 0.35)
+		for opponent in m.state.team_players(1):
+			opponent.pos = Vector2(10.0, 5.0)
+		m.state.players[6].pos = Vector2(0, -1.5) if kind == "roulette" else Vector2(1.7, -0.4)
+		m.controller.set_move(Vector2.RIGHT)
+		m._drive_human(p, dt)
+		if kind in ["stepover", "roulette"]:
+			m.controller.request_tackle()
+		else:
+			m.controller.set_move(Vector2.DOWN if kind == "elastico" else Vector2.LEFT)
+		m._drive_human(p, dt)
+		assert_eq(p.action, kind, "direction selects the gesture")
+		var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+		for i in 16:
+			for game in [m, other]:
+				var child: SimPlayer = game.human()
+				game._drive_human(child, dt)
+				child.steer(dt, game.cfg)
+				game._guide_ball(child, dt)
+			assert_true(p.pos.distance_to(m.state.ball.pos) <= m.cfg.t("touch_reach"), "controlled through the move")
+			assert_eq(m.state.ball.pos, other.state.ball.pos, "same path in replay")

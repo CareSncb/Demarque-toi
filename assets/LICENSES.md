@@ -12,3 +12,7 @@ Les ajustements de pose et le shader de contact au sol ont été créés dans ce
 ## Académie du soleil
 
 Le décor de club, les figurants, les fanions, le motif solaire et les effets ont été produits par code pour ce jeu à partir de primitives Godot. Les shaders du terrain, du filet et du maillot et les expressions SVG adaptent les ressources du projet. Les captures utilisent les personnages Quaternius déjà répertoriés. Aucun logo officiel ou nouvel élément tiers.
+
+## Duels et frappes
+
+Les gestes du lot 8 réutilisent les animations de football et les modèles Quaternius déjà présents dans le projet. Les ajustements des jambes, des appuis, des bras et du buste sont réalisés par code. Les images de démonstration sont des captures du moteur, sans ressource externe supplémentaire.

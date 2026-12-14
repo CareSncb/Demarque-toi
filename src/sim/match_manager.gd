@@ -183,7 +183,10 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			p.vel = p.vel.lerp(heading * p.vel.length(), cfg.t("cut_grip"))
 			controller.recovery = cfg.t("skill_recovery")
 			controller.stride = 0.0
-			p.set_action("dribble", state.clock)
+			p.skill_side = 1.0 if controller.last_heading.cross(heading) >= 0.0 else -1.0
+			controller.protecting = false
+			controller.skill_left = cfg.t("skill_duration")
+			p.set_action("cutback" if controller.last_heading.dot(heading) < cfg.t("reverse_cos") else "elastico", state.clock)
 		controller.last_heading = heading
 		controller.flick_age = 0.0
 	if carrying and not p.must_pass and controller.take_tackle() and controller.recovery <= 0.0:
@@ -192,12 +195,19 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			controller.protecting = strength < cfg.t("run_threshold")
 			controller.skill_left = cfg.t("skill_duration")
 			controller.recovery = cfg.t("skill_recovery")
+			var towards := p.pos.direction_to(threat.pos)
+			var facing := p.facing if heading.is_zero_approx() else heading
+			p.skill_side = -1.0 if facing.cross(towards) > 0.0 else 1.0
+			var technique := "shield"
 			if not controller.protecting:
+				technique = "stepover" if heading.dot(towards) >= cfg.t("duel_front_cos") else "roulette"
 				var side := heading.orthogonal()
 				if side.dot(threat.pos - p.pos) > 0.0:
 					side = -side
 				p.vel = (p.vel + side * cfg.t("skill_side_speed")).limit_length(p.max_speed)
-			p.set_action("shield" if controller.protecting else "dribble", state.clock)
+				p.skill_side = signf(heading.cross(side))
+			p.set_action(technique, state.clock)
+			state.log_event("skill", p.team, p.id, {"kind": technique, "against": threat.id})
 	var shielding := controller.skill_left > 0.0 and controller.protecting
 	var ramp := minf(1.0, controller.held / cfg.t("run_hold_seconds"))
 	p.target = p.pos if carrying and p.must_pass else p.pos + heading * cfg.t("arrive_radius")
@@ -300,6 +310,15 @@ func _guide_ball(p: SimPlayer, dt: float) -> void:
 		var pulse := 0.5 - 0.5 * cos(TAU * controller.stride)
 		var reach := lerpf(cfg.t("carry_close"), cfg.t("carry_extended"), pulse * speed)
 		offset = dir * reach + dir.orthogonal() * sin(PI * controller.stride) * cfg.t("carry_side")
+	if controller.skill_left > 0.0 and not dir.is_zero_approx() and p.action in ["stepover", "elastico", "cutback", "roulette"]:
+		var t := 1.0 - controller.skill_left / cfg.t("skill_duration")
+		var beat := sin(PI * t)
+		var across := -cos(PI * t) if p.action == "elastico" else sin(PI * t)
+		var depth := cfg.t("duel_touch_reach")
+		if p.action in ["roulette", "cutback"]:
+			depth *= 1.0 - beat
+		var side := Vector2(-dir.y, dir.x) * p.skill_side
+		offset = offset.lerp(dir * depth + side * across * cfg.t("duel_touch_side"), beat)
 	var before := ball.pos
 	ball.pos = before.move_toward(p.pos + offset, (p.vel.length() + cfg.t("carry_rate")) * dt)
 	ball.vel = (ball.pos - before) / dt

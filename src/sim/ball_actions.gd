@@ -119,7 +119,8 @@ func dribble_touch(p: SimPlayer, direction: Vector2) -> void:
 	var speed := maxf(p.vel.length(), 1.5) + cfg.t("touch_push")
 	state.ball.kick(direction, speed)
 	p.kick_cooldown = cfg.t("touch_cooldown")
-	p.set_action("dribble", state.clock)
+	if p.action != "feint" or p.action_time < state.clock:
+		p.set_action("dribble", state.clock)
 
 
 ## Standing tackle on the carrier. Returns true when the ball is won.
@@ -146,7 +147,10 @@ func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 		return true
 	defender.stun = cfg.t("beaten_stun")
 	defender.set_action("beaten", state.clock)
-	carrier.set_action("feint", state.clock)
+	# Keep a move already started by the child through the missed challenge.
+	if carrier.action not in ["stepover", "elastico", "cutback", "roulette", "shield"] or state.clock - carrier.action_time >= cfg.t("skill_duration"):
+		carrier.skill_side = -1.0 if carrier.facing.cross(defender.pos - carrier.pos) > 0.0 else 1.0
+		carrier.set_action("feint", state.clock)
 	state.log_event("dribble_beat", carrier.team, carrier.id, {"against": defender.id})
 	return false
 
