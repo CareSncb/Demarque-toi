@@ -41,7 +41,7 @@ func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "") -> void:
 	action.visible = (can_tackle and not has_ball) or skill != ""
 	action.text = GameData.text(skill if skill != "" else "tackle")
 	action.add_theme_font_size_override("font_size", 22 if skill != "" else 26)
-	action.position.y = size.y - action.size.y - 18.0 - (action.size.y + 18.0 if has_ball else 0.0)
+	_layout_buttons()
 
 
 ## Current joystick vector (tests).
@@ -85,15 +85,20 @@ func _process(_delta: float) -> void:
 	# A top-level Control is not resized by anchors: follow the viewport.
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
+	_layout_buttons()
+	stick_changed.emit(_stick_vector)
+	queue_redraw()
+
+
+func _layout_buttons() -> void:
 	var button := GameData.view("button_size")
 	var margin := 18.0
 	var right := size.x - button - margin
 	var bottom := size.y - button - margin
 	(_buttons["shoot"] as Button).position = Vector2(right, bottom)
 	(_buttons["pass"] as Button).position = Vector2(right - button - margin, bottom - button * 0.1)
-	(_buttons["tackle"] as Button).position = Vector2(right, bottom)
-	stick_changed.emit(_stick_vector)
-	queue_redraw()
+	var lift := button + margin if (_buttons["shoot"] as Button).visible else 0.0
+	(_buttons["tackle"] as Button).position = Vector2(right, bottom - lift)
 
 
 func _gui_input(event: InputEvent) -> void:

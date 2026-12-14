@@ -195,6 +195,7 @@ func sim_config_for(cup_id: String, home: String, away: String, base: SimConfig 
 	var rules := source.rules.duplicate()
 	var a := team(cup_id, home)
 	var b := team(cup_id, away)
+	tuning["ai_level"] = clampi(roundi((float(b["skill"]) - 0.32) * 10.0), 0, 4)
 	tuning["team_skill_home"] = float(a["skill"])
 	tuning["team_speed_home"] = float(a["speed"])
 	tuning["team_skill_away"] = float(b["skill"])

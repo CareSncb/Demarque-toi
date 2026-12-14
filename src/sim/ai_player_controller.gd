@@ -79,6 +79,9 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c := state.carrier()
 			if c != null:
 				from = c.pos
+			if c != null and not p.traits.is_empty() and c.assisted_by == p.id and state.clock - c.received_at < float(cfg.tuning.team_play.plays.wall.window):
+				var give_go := p.pos + Vector2(state.attack_sign(p.team) * float(cfg.tuning.team_play.plays.wall.forward), 0.0)
+				return {"point": engine.clamp_to_pitch(give_go, 0.8), "sprint": true}
 			var search := engine.support_search(p, from, brain != null and brain.phase == "transition_attack", current)
 			var home: Vector2 = search["home"]
 			var best := engine.best_support_point(p, from, home, search["current"], search["min_ahead"])
@@ -86,6 +89,17 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 				return {"point": _outlet(p, c, home), "sprint": true}
 			return {"point": best["point"], "sprint": false}
 		"run":
+			if p.run_kind != "":
+				var play: Dictionary = cfg.tuning.team_play.plays[p.run_kind]
+				var age := state.clock - p.run_start
+				if age < float(play.duration):
+					var dest := p.run_origin
+					var forward := state.attack_sign(p.team)
+					if p.run_kind == "overlap":
+						dest = state.ball.pos + Vector2(forward * float(play.forward), signf(state.ball.pos.y) * float(play.lateral))
+					else:
+						dest.x += forward * (-float(play.back) if age < float(play.turn) else float(play.forward))
+					return {"point": engine.clamp_to_pitch(dest, 0.8), "sprint": true}
 			var run := engine.run_point(p, state.ball.pos)
 			return {"point": run.get("point", engine.anchor(p, "attack")), "sprint": true}
 		"press":
@@ -98,9 +112,7 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c2 := state.carrier()
 			if c2 == null:
 				return {}
-			var goal := state.own_goal(p.team)
-			var spot := c2.pos + (goal - c2.pos).normalized() * cfg.t("cover_distance")
-			return {"point": engine.clamp_to_pitch(spot, 0.5), "sprint": false}
+			return {"point": cover_point(p, c2), "sprint": false}
 		"mark":
 			return {"point": mark_spot(p), "sprint": false}
 		"chase", "receive":
@@ -115,6 +127,16 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 
 
 ## Runs to `point`: sprint when asked or far, jog when close.
+func cover_point(p: SimPlayer, c: SimPlayer) -> Vector2:
+	var goal := state.own_goal(p.team)
+	var spot := c.pos + (goal - c.pos).normalized() * cfg.t("cover_distance")
+	if not p.traits.is_empty():
+		var plays: Dictionary = cfg.tuning.team_play.plays
+		var rule: Dictionary = plays.trap if absf(c.pos.y) >= cfg.half_width - float(plays.trap.edge) else plays.press_pair
+		spot = c.pos + Vector2(-state.attack_sign(p.team) * float(rule.depth), -signf(c.pos.y) * float(rule.lateral))
+	return engine.clamp_to_pitch(spot, 0.5)
+
+
 func _go(p: SimPlayer, point: Vector2, sprint: bool) -> void:
 	p.target = point
 	var dist := p.pos.distance_to(point)
@@ -192,6 +214,11 @@ func _carry(p: SimPlayer) -> void:
 		p.desired_speed = 0.0
 		if p.hold_timer < cfg.t("keeper_hold_time"):
 			return
+	var giver := state.player(p.assisted_by)
+	if giver != null and giver.is_human and not p.traits.is_empty() and state.clock - p.received_at < float(cfg.tuning.team_play.wait) and engine.pressure_on(p) < 0.5:
+		p.target = p.pos
+		p.desired_speed = 0.0
+		return
 	decide_on_ball(p)
 
 
@@ -229,12 +256,24 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 		var dist := p.pos.distance_to(mate.pos)
 		if dist < 3.0 or dist > 24.0:
 			continue
+		if not p.traits.is_empty() and not p.must_pass and not p.sees(mate.pos, state.clock, cfg.tuning.team_play):
+			continue
 		var lead := mate.pos + mate.vel * 0.5
 		var safety := engine.lane_safety(p.pos, lead, team, engine.pass_speed_for(dist))
 		var free := engine.free_at(mate, lead)
 		var success := safety * free
 		var gain := engine.threat(lead, team) - here
 		var value := success * (cfg.t("w_pass_base") + cfg.t("w_pass_gain") * gain) - (1.0 - success) * loss
+		if not p.traits.is_empty() and not mate.is_keeper:
+			var plays: Dictionary = cfg.tuning.team_play.plays
+			var bonus := 0.0
+			if p.assisted_by == mate.id and state.clock - p.received_at < float(plays.wall.window):
+				bonus = float(plays.wall.bonus)
+			elif p.pos.y * mate.pos.y < 0 and minf(absf(p.pos.y), absf(mate.pos.y)) >= float(plays.switch_play.width):
+				bonus = float(plays.switch_play.bonus)
+			elif p.assisted_by >= 0 and state.clock - p.received_at < float(plays.third.window) and (mate.pos.x - p.pos.x) * state.attack_sign(team) >= float(plays.third.forward):
+				bonus = float(plays.third.bonus)
+			value += success * bonus * float(p.traits.risk)
 		if mate.is_keeper:
 			value -= 0.15
 		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})

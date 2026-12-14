@@ -97,6 +97,11 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 			continue
 		m.mark_id = -1
 		m.job = "run" if m.id == runner_id else "support"
+		if not m.traits.is_empty() and m.job == "run" and (m.run_kind == "" or state.clock - m.run_start > cfg.t("run_duration")):
+			var plays: Dictionary = cfg.tuning.team_play.plays
+			m.run_kind = "overlap" if absf(carrier.pos.y) >= float(plays.overlap.width) and m.pos.y * carrier.pos.y >= 0 else "double_run"
+			m.run_start = state.clock
+			m.run_origin = m.pos
 
 
 func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
@@ -129,6 +134,13 @@ func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 	var cover: SimPlayer = rest[0]
 	cover.job = "cover"
 	cover.mark_id = -1
+	if not cover.traits.is_empty():
+		var plays: Dictionary = cfg.tuning.team_play.plays
+		var kind := "trap" if absf(carrier.pos.y) >= cfg.half_width - float(plays.trap.edge) else "press_pair"
+		var rule: Dictionary = plays[kind]
+		if presser.pos.distance_to(carrier.pos) < cfg.t("tackle_range") and cover.pos.distance_to(carrier.pos) < float(rule.range) and state.clock - carrier.press_logged > float(plays.press_pair.trigger):
+			carrier.press_logged = state.clock
+			state.log_event("combination", team, presser.id, {"kind": kind, "participants": [presser.id, cover.id]})
 	rest.remove_at(0)
 	# Markers: the most dangerous free opponents first (closest to our goal).
 	var threats: Array[SimPlayer] = []

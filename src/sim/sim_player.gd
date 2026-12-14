@@ -4,6 +4,20 @@ extends RefCounted
 ## Movement is steering toward `target` with acceleration limits, so players
 ## curve, brake and turn like children running rather than snapping to points.
 
+var traits: Dictionary = {}
+var scanned_until := -1.0
+var assisted_by := -1
+var received_at := -100.0
+var run_kind := ""
+var run_start := -100.0
+var run_origin := Vector2.ZERO
+var press_logged := -100.0
+
+
+func sees(point: Vector2, clock: float, book: Dictionary) -> bool:
+	return traits.is_empty() or clock < scanned_until or pos.distance_to(point) <= float(book.near) or facing.dot(pos.direction_to(point)) >= float(book.vision_cos)
+
+
 var id := 0
 ## 0 = home (attacks +x), 1 = away.
 var team := 0

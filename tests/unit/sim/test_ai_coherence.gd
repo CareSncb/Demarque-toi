@@ -198,3 +198,40 @@ func test_single_short_outlet_under_pressure() -> void:
 			var point: Vector2 = target["point"]
 			assert_true(point.x < p.pos.x and absf(point.y) > 3.0, "diagonal behind the child")
 	assert_eq(count, 1, "only one teammate comes short")
+
+
+func test_team_play_scan_and_snapshot() -> void:
+	var m := MatchManager.new()
+	m.setup(21, "", Difficulty.load_default().sim_config(2))
+	var p := m.state.players[2]
+	var behind := p.pos - p.facing * 8.0
+	assert_false(p.sees(behind, m.state.clock, m.cfg.tuning.team_play), "blind side")
+	p.scanned_until = m.state.clock + 1.0
+	assert_true(p.sees(behind, m.state.clock, m.cfg.tuning.team_play), "look over shoulder")
+	m.run_seconds(16.0)
+	var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	m.run_seconds(12.0)
+	other.run_seconds(12.0)
+	assert_eq(m.state.state_hash(), other.state.state_hash(), "team play survives replay")
+
+
+func test_team_play_six_minutes() -> void:
+	for level in [0, 4]:
+		var good := 0
+		var attempted := 0
+		for seed in SEEDS:
+			var m := MatchManager.new()
+			m.setup(seed, "", Difficulty.load_default().sim_config(level))
+			m.run_seconds(360.0)
+			var kinds := {}
+			for e in m.state.events:
+				if e.type == "combination":
+					kinds[e.kind] = int(kinds.get(e.kind, 0)) + 1
+				if e.team == 1:
+					attempted += int(e.type == "pass")
+					good += int(e.type == "pass_complete")
+			note("team play %d seed %d: %s" % [level, seed, kinds])
+			assert_true(kinds.size() >= 3, "at least three patterns in six minutes")
+		var rate := float(good) / maxi(1, attempted)
+		note("opponent level %d: %d/%d" % [level, good, attempted])
+		assert_true(absf(rate - (0.65 if level == 0 else 0.80)) < 0.1, "level pass accuracy")

@@ -45,6 +45,9 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 			p.max_speed = cfg.t("player_base_speed") * lerpf(0.88, 1.08, p.skill) * float(speeds[team])
 			p.reaction = cfg.t("reaction_time") + cfg.t("reaction_spread") * (1.0 - p.skill)
 			p.think_timer = state.rng.randf_range(0.0, cfg.t("think_interval"))
+			if cfg.tuning.has("ai_level"):
+				p.traits = cfg.tuning.team_play.profiles[p.id]
+				p.reaction *= float(p.traits.reaction)
 			if team == 0 and role == human_role:
 				p.is_human = true
 				human_id = p.id
@@ -125,7 +128,16 @@ func _think(dt: float) -> void:
 		if p.think_timer > 0.0:
 			continue
 		p.think_timer = cfg.t("think_interval") + p.reaction * 0.5
+		if not p.traits.is_empty():
+			p.think_timer /= float(p.traits.reading)
+			if int(state.pending_pass.get("target_id", -1)) == p.id:
+				p.scanned_until = state.clock + float(cfg.tuning.team_play.scan_seconds)
 		ai.think(p, brains[p.team])
+		if not p.traits.is_empty() and not p.is_keeper:
+			var tired := minf(1.0, state.clock / float(cfg.tuning.team_play.fatigue_seconds))
+			p.desired_speed *= lerpf(1.0, float(p.traits.endurance), tired)
+			if p.job == "mark" and state.rng.randf() < float(cfg.tuning.team_play.chase[cfg.tuning.ai_level]):
+				p.target = state.ball.pos
 
 
 func nearest_threat(p: SimPlayer) -> SimPlayer:
@@ -311,6 +323,8 @@ func _contacts() -> void:
 		chance = clampf(1.0 - hard * (1.25 - best.skill), 0.05, 1.0)
 		if ball.height > 0.5:
 			chance *= 0.7
+	if not best.traits.is_empty() and not best.is_human and not shot_on and not state.pending_pass.is_empty() and best.team == state.pending_pass.team:
+		chance *= 1.0 - float(cfg.tuning.team_play.heavy_touch[cfg.tuning.ai_level]) / float(best.traits.accuracy)
 	if best.is_human and controller.active and not controller.move.is_zero_approx() and not shot_on:
 		chance = maxf(chance, cfg.t("receive_assist"))
 	if state.rng.randf() < chance:
@@ -337,6 +351,10 @@ func _contacts() -> void:
 func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 	var ball := state.ball
 	var previous_owner := state.possession_team
+	p.assisted_by = -1
+	if not p.traits.is_empty() and not state.pending_pass.is_empty() and state.pending_pass.team == p.team:
+		_link_play(p)
+	p.run_kind = ""
 	ball.vel = p.vel
 	ball.vz = 0.0
 	ball.height = 0.0
@@ -374,6 +392,31 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 		state.log_event("possession_change", p.team, p.id)
 	state.pending_pass = {}
 	state.pending_shot = {}
+
+
+## Only completed passes count. A change of possession breaks the chain.
+func _link_play(p: SimPlayer) -> void:
+	var passer := state.player(state.pending_pass.from)
+	if passer == null or passer == p:
+		return
+	var plays: Dictionary = cfg.tuning.team_play.plays
+	var kind := ""
+	var first := state.player(passer.assisted_by)
+	if first != null and float(state.pending_pass.time) - passer.received_at <= float(plays.wall.window) and p == first:
+		kind = "wall"
+	elif passer.pos.y * p.pos.y < 0 and minf(absf(passer.pos.y), absf(p.pos.y)) >= float(plays.switch_play.width):
+		kind = "switch_play"
+	elif p.run_kind != "" and state.clock - p.run_start <= float(plays[p.run_kind].duration) and (p.pos.x - p.run_origin.x) * state.attack_sign(p.team) > 1.0:
+		kind = p.run_kind
+	elif first != null and first != p and float(state.pending_pass.time) - passer.received_at <= float(plays.third.window) and (p.pos.x - passer.pos.x) * state.attack_sign(p.team) >= float(plays.third.forward):
+		kind = "third"
+	if kind != "":
+		var participants := [passer.id, p.id]
+		if kind == "third":
+			participants.append(first.id)
+		state.log_event("combination", p.team, p.id, {"kind": kind, "participants": participants})
+	p.assisted_by = passer.id
+	p.received_at = state.clock
 
 
 func _check_possession() -> void:
@@ -423,12 +466,15 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.pending_shot = {}
 	state.carrier_id = -1
 	state.ball.place(spot)
+	for member in state.players:
+		member.assisted_by = -1
+		member.run_kind = ""
 	var taker: SimPlayer = null
-	if kind == "goal_kick" and not (controller.manual and state.keeper(team).is_human):
+	if kind == "goal_kick" and not ((controller.manual or controller.assist_idle) and state.keeper(team).is_human):
 		taker = state.keeper(team)
 	else:
 		for p in state.outfield(team):
-			if p.is_human and controller.manual:
+			if p.is_human and (controller.manual or controller.assist_idle):
 				continue
 			if taker == null or p.pos.distance_to(spot) < taker.pos.distance_to(spot):
 				taker = p
@@ -461,6 +507,13 @@ func _update_restart(dt: float) -> void:
 		taker.hold_timer = cfg.t("keeper_hold_time")
 		taker.think_timer = 0.0
 		taker.must_pass = kind == "goal_kick" or kind == "corner" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
+		if not taker.traits.is_empty() and kind in ["kick_in", "corner"]:
+			# Face the field and stop the approach before playing from the line.
+			taker.vel = Vector2.ZERO
+			taker.facing = spot.direction_to(Vector2.ZERO)
+			taker.scanned_until = state.clock + float(cfg.tuning.team_play.scan_seconds)
+			taker.dribble_dir = Vector2.ZERO
+			taker.kick_cooldown = 0.0
 		state.ball.place(spot)
 
 
@@ -475,12 +528,12 @@ func _kickoff(team: int, teleport: bool) -> void:
 	_start_restart("kickoff", team, Vector2.ZERO)
 	var taker := state.player(state.restart["taker"])
 	for p in state.outfield(team):
-		if p.role == "FWD" and not (controller.manual and p.is_human):
+		if p.role == "FWD" and not ((controller.manual or controller.assist_idle) and p.is_human):
 			taker = p
 	state.restart["taker"] = taker.id
 	if teleport:
 		# When the child is the striker, give them the free support spot.
-		if controller.manual and human() != null and human().team == team and human().role == "FWD":
+		if (controller.manual or controller.assist_idle) and human() != null and human().team == team and human().role == "FWD":
 			human().pos = taker.pos
 			human().target = taker.pos
 		taker.pos = Vector2(-state.attack_sign(team) * 0.5, 0.0)

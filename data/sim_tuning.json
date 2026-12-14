@@ -63,6 +63,173 @@
   "pass_speed_max": 13.0,
   "pass_speed_base": 4.5,
   "pass_speed_per_m": 0.45,
+  "team_play": {
+    "profiles": [
+      {
+        "reading": 1,
+        "reaction": 0.95,
+        "accuracy": 1,
+        "risk": 0.8,
+        "endurance": 0.98,
+        "foot": 1
+      },
+      {
+        "reading": 0.89,
+        "reaction": 1.02,
+        "accuracy": 1.06,
+        "risk": 0.92,
+        "endurance": 0.89,
+        "foot": 1
+      },
+      {
+        "reading": 1.08,
+        "reaction": 0.87,
+        "accuracy": 0.96,
+        "risk": 1.15,
+        "endurance": 0.84,
+        "foot": -1
+      },
+      {
+        "reading": 0.98,
+        "reaction": 1.08,
+        "accuracy": 0.98,
+        "risk": 1.04,
+        "endurance": 0.94,
+        "foot": 1
+      },
+      {
+        "reading": 1.05,
+        "reaction": 0.94,
+        "accuracy": 1.03,
+        "risk": 1.12,
+        "endurance": 0.88,
+        "foot": 1
+      },
+      {
+        "reading": 0.92,
+        "reaction": 1.04,
+        "accuracy": 0.98,
+        "risk": 0.85,
+        "endurance": 1,
+        "foot": -1
+      },
+      {
+        "reading": 1.04,
+        "reaction": 0.97,
+        "accuracy": 1.04,
+        "risk": 0.88,
+        "endurance": 0.92,
+        "foot": 1
+      },
+      {
+        "reading": 0.96,
+        "reaction": 1.06,
+        "accuracy": 0.95,
+        "risk": 1.07,
+        "endurance": 0.95,
+        "foot": 1
+      },
+      {
+        "reading": 1.12,
+        "reaction": 0.88,
+        "accuracy": 1.02,
+        "risk": 1.09,
+        "endurance": 0.86,
+        "foot": -1
+      },
+      {
+        "reading": 0.97,
+        "reaction": 0.92,
+        "accuracy": 1.05,
+        "risk": 1.18,
+        "endurance": 0.83,
+        "foot": -1
+      }
+    ],
+    "vision_cos": -0.36,
+    "near": 4.0,
+    "scan_seconds": 1.6,
+    "fatigue_seconds": 480,
+    "wait": 0.42,
+    "pass_error": [0.145, 0.14, 0.135, 0.13, 0.125],
+    "heavy_touch": [0.065, 0.055, 0.045, 0.035, 0.025],
+    "chase": [
+      0.17,
+      0.09,
+      0.04,
+      0.01,
+      0
+    ],
+    "plays": {
+      "wall": {
+        "roles": [
+          "passer",
+          "pivot"
+        ],
+        "window": 3.6,
+        "forward": 3.5,
+        "bonus": 0.26
+      },
+      "third": {
+        "roles": [
+          "passer",
+          "pivot",
+          "runner"
+        ],
+        "window": 3.6,
+        "forward": 1.2,
+        "bonus": 0.16
+      },
+      "switch_play": {
+        "roles": [
+          "wing",
+          "opposite"
+        ],
+        "width": 4,
+        "bonus": 0.28
+      },
+      "overlap": {
+        "roles": [
+          "wing",
+          "runner"
+        ],
+        "width": 4,
+        "forward": 4,
+        "lateral": 2.3,
+        "duration": 2.3
+      },
+      "double_run": {
+        "roles": [
+          "pivot",
+          "runner"
+        ],
+        "back": 2,
+        "forward": 4,
+        "turn": 0.65,
+        "duration": 2.4
+      },
+      "press_pair": {
+        "roles": [
+          "press",
+          "cover"
+        ],
+        "depth": 2.8,
+        "lateral": 1.5,
+        "range": 3.8,
+        "trigger": 5
+      },
+      "trap": {
+        "roles": [
+          "press",
+          "cover"
+        ],
+        "edge": 3,
+        "depth": 1.6,
+        "lateral": 2.0,
+        "range": 3.2
+      }
+    }
+  },
   "pass_error": 0.11,
   "chip_distance": 14.0,
   "chip_lift": 4.0,

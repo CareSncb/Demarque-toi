@@ -79,6 +79,13 @@ func generate(id: String, seed: int, role: String, level_index: int) -> Dictiona
 	if rng.randf() < 0.5:
 		lateral = -lateral
 	var ball := Vector2(sign * (-m.cfg.half_length + progress * m.cfg.length), lateral * m.cfg.half_width * 0.85)
+	var play := String(rule.get("combination", ""))
+	var plays: Dictionary = m.cfg.tuning.team_play.plays
+	var flank := 1.0 if ball.y >= 0.0 else -1.0
+	if play == "trap":
+		ball.y = flank * (m.cfg.half_width - float(plays.trap.edge) * 0.5)
+	elif play in ["switch_play", "overlap"]:
+		ball.y = flank * (float(plays[play].width) + 1.0)
 	state.ball.place(ball)
 	state.possession_team = attack_team
 
@@ -129,6 +136,22 @@ func generate(id: String, seed: int, role: String, level_index: int) -> Dictiona
 			m.brains[attack_team].won_ball_at = state.clock - 0.3
 			m.brains[1 - attack_team].lost_ball_at = state.clock - 0.3
 			_set_moving(state, 1 - attack_team, place("moving_speed"))
+	if play == "third" and carrier != null:
+		var pivot := _nearest(state.outfield(child.team), ball, carrier)
+		if pivot != null and pivot != child:
+			pivot.pos = engine.clamp_to_pitch(ball + Vector2(4.0, -flank * 3.0), 0.8)
+	elif play == "wall" and carrier != null:
+		carrier.facing = carrier.pos.direction_to(child.pos)
+		carrier.scanned_until = state.clock + float(m.cfg.tuning.team_play.scan_seconds)
+	if play in ["overlap", "double_run"]:
+		var attack := m.brains[child.team]
+		attack.runner_id = child.id
+		attack.runner_until = state.clock + float(plays[play].duration)
+		child.run_kind = play
+		child.run_origin = child.pos
+		child.run_start = state.clock
+	elif play == "press_pair":
+		m.brains[child.team].presser_id = child.id
 	m._separate()
 	for brain in m.brains:
 		brain.assign()
@@ -274,7 +297,7 @@ func _place_child(m: MatchManager, rule: Dictionary, child: SimPlayer, carrier: 
 				var mate := _nearest(state.outfield(child.team), carrier.pos, child)
 				if mate != null:
 					mate.pos = carrier.pos + (goal - carrier.pos).normalized() * 1.4
-				spot = carrier.pos + (goal - carrier.pos).normalized().orthogonal() * 1.7
+				spot = carrier.pos + Vector2(own * 1.7, signf(carrier.pos.y) * 0.4)
 		"loose_near":
 			var dir := Vector2(1.0, 0.0).rotated(rng.randf_range(-PI, PI))
 			spot = ball + dir * place("loose_child")

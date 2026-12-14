@@ -146,3 +146,16 @@ func test_boot_meets_the_ball_on_the_contact_frame() -> void:
 			break
 	assert_eq(checked.size(), 3, "pass, control, shot sampled on real skeletons")
 	screen.free()
+
+
+func test_skill_button_leaves_shoot_and_pass_available() -> void:
+	var controls := TouchControls.new()
+	tree.root.add_child(controls)
+	for skill: String in ["shield", "feint"]:
+		controls.show_buttons(true, false, skill)
+		controls._process(0.016)
+		var gesture := controls._buttons["tackle"] as Button
+		for action: String in ["pass", "shoot"]:
+			var other := controls._buttons[action] as Button
+			assert_true(gesture.visible and other.visible and not gesture.get_rect().intersects(other.get_rect()), "skill leaves " + action + " accessible")
+	controls.free()

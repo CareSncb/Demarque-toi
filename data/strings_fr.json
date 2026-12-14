@@ -9,6 +9,15 @@
   "shoot": "TIR",
   "shield": "ABRI",
   "feint": "FEINTE",
+  "combinations": {
+    "wall": "Bien joué, ce une-deux !",
+    "third": "Bravo, à trois vous avez trouvé la solution !",
+    "switch_play": "Bravo, tu as changé de côté !",
+    "double_run": "Belle feinte pour te démarquer !",
+    "overlap": "Bien joué sur l’aile !",
+    "press_pair": "Beau pressing à deux !",
+    "trap": "Bravo, vous avez fermé le passage sur la touche !"
+  },
   "tackle": "TACLE",
   "pause": "Pause",
   "resume": "Reprendre",

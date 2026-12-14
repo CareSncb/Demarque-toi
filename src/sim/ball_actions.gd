@@ -56,7 +56,16 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int) -> void
 	if dist > cfg.t("chip_distance") and lane < 0.4:
 		lift = cfg.t("chip_lift")
 		speed *= 0.85
-	var dir := (point - p.pos).normalized().rotated(_strike_error(p, cfg.t("pass_error")))
+	var spread := cfg.t("pass_error")
+	if not p.traits.is_empty() and not p.is_human:
+		var book: Dictionary = cfg.tuning.team_play
+		spread = float(book.pass_error[cfg.tuning.ai_level]) / float(p.traits.accuracy)
+		if p.facing.cross(point - p.pos) * float(p.traits.foot) < 0:
+			spread *= 1.1
+		speed *= 1.0 + state.rng.randf_range(0.0, spread)
+		if receiver_id >= 0:
+			state.player(receiver_id).scanned_until = state.clock + float(book.scan_seconds)
+	var dir := (point - p.pos).normalized().rotated(_strike_error(p, spread))
 	p.facing = dir
 	state.ball.kick(dir, speed, lift)
 	_after_strike(p)
