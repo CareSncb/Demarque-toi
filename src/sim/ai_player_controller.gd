@@ -79,6 +79,8 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c := state.carrier()
 			if c != null:
 				from = c.pos
+			if c != null and c.has_gloves_on_ball and c.team == p.team:
+				return {"point": _build_up(p, c), "sprint": true}
 			if c != null and not p.traits.is_empty() and c.assisted_by == p.id and state.clock - c.received_at < float(cfg.tuning.team_play.plays.wall.window):
 				var give_go := p.pos + Vector2(state.attack_sign(p.team) * float(cfg.tuning.team_play.plays.wall.forward), 0.0)
 				return {"point": engine.clamp_to_pitch(give_go, 0.8), "sprint": true}
@@ -106,6 +108,9 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c1 := state.carrier()
 			if c1 == null:
 				return {"point": p.pos, "sprint": false}
+			if c1.has_gloves_on_ball:
+				# Screen the central pass instead of running into a keeper holding the ball.
+				return {"point": c1.pos + c1.pos.direction_to(state.own_goal(p.team)) * cfg.rule("restart_min_distance"), "sprint": false}
 			return {"point": engine.pressure_point(c1, p.team), "sprint": true}
 		"cover":
 			var c2 := state.carrier()
@@ -156,6 +161,8 @@ func _press(p: SimPlayer) -> void:
 		return
 	var goal := state.own_goal(p.team)
 	_go(p, target_for(p, null, p.target)["point"], true)
+	if c.has_gloves_on_ball:
+		return
 	var close := p.pos.distance_to(c.pos) < cfg.t("press_distance") + 1.0
 	if close and p.tackle_cooldown <= 0.0 and p.stun <= 0.0 and cfg.flag("standing_tackles"):
 		# Step in when the ball is away from the carrier's body, or the carrier
@@ -215,6 +222,83 @@ func keeper_target(p: SimPlayer) -> Dictionary:
 	return {"point": goal + to_ball.normalized() * depth, "sprint": false}
 
 
+func _build_up(mate: SimPlayer, keeper: SimPlayer) -> Vector2:
+	var sign := state.attack_sign(mate.team)
+	var width := cfg.t("keeper_support_width")
+	var depth := cfg.t("keeper_support_depth")
+	var spot := state.own_goal(mate.team)
+	match mate.role:
+		"LEFT", "RIGHT":
+			var flank := -1.0 if mate.role == "LEFT" else 1.0
+			spot += Vector2(sign * depth * 1.7, flank * width * 1.65)
+		"DEF":
+			# Slide to the clearer diagonal, preferring the current side on ties.
+			var preferred := -1.0 if mate.pos.y < keeper.pos.y else 1.0
+			var best := -INF
+			for side: float in [preferred, -preferred]:
+				var option := state.own_goal(mate.team) + Vector2(sign * depth, side * width)
+				var quality := engine.lane_safety(keeper.pos, option, mate.team, engine.pass_speed_for(keeper.pos.distance_to(option)))
+				quality -= mate.pos.distance_to(option) * 0.025
+				if quality > best:
+					best = quality
+					spot = option
+		_:
+			spot += Vector2(sign * cfg.t("keeper_clear_depth"), -signf(keeper.pos.y) * width)
+	return engine.clamp_to_pitch(spot, 1.0)
+
+
+func _distribute(p: SimPlayer) -> void:
+	var start := state.ball.pos
+	var best: SimPlayer = null
+	var top := -INF
+	for mate in state.teammates(p):
+		var plan := actions.delivery(p, mate)
+		var aim: Vector2 = plan.aim
+		var distance := start.distance_to(aim)
+		if not plan.reachable or distance < 2.5 or distance > cfg.t("keeper_roll_range"):
+			continue
+		if (aim.x - start.x) * state.attack_sign(p.team) < 1.0:
+			continue
+		# Account for slowing on grass and an attacker already within a step.
+		var lane := engine.lane_safety(start, aim, p.team, float(plan.speed) * 0.85)
+		if lane < cfg.t("keeper_lane_min"):
+			continue
+		var clear := true
+		for rival in state.players:
+			if rival.team == p.team:
+				continue
+			var next := rival.pos + rival.vel * minf(0.20, rival.pos.distance_to(start) / float(plan.speed))
+			if next.distance_to(Geometry2D.get_closest_point_to_segment(next, start, aim)) <= cfg.t("intercept_reach"):
+				clear = false
+				break
+		if not clear:
+			continue
+		var free := engine.free_at(mate, aim)
+		if free < 0.5:
+			continue
+		var value := lane * free + (0.25 if mate.call_until > state.clock else 0.0)
+		if value > top:
+			best = mate
+			top = value
+	if best != null:
+		actions.pass_to(p, best)
+		return
+	if state.clock - p.caught_at < cfg.t("keeper_max_hold"):
+		p.think_timer = minf(p.think_timer, cfg.t("assign_interval"))
+		return
+	# Lift over the first line towards the less crowded flank.
+	var target := Vector2.ZERO
+	for side: float in [-1.0, 1.0]:
+		var point := start + Vector2(state.attack_sign(p.team) * cfg.t("keeper_clear_depth"), 0)
+		point.y = side * cfg.half_width * 0.65
+		point = engine.clamp_to_pitch(point, 1.0)
+		var margin := engine.team_time(1 - p.team, point) - engine.team_time(p.team, point, p.id)
+		if margin > top:
+			top = margin
+			target = point
+	actions.clear_wide(p, target)
+
+
 func _carry(p: SimPlayer) -> void:
 	var ball := state.ball
 	if p.pos.distance_to(ball.pos) > cfg.t("kick_reach"):
@@ -226,6 +310,10 @@ func _carry(p: SimPlayer) -> void:
 		p.hold_timer += cfg.t("think_interval")
 		p.target = p.pos
 		p.desired_speed = 0.0
+		if p.has_gloves_on_ball:
+			if state.clock - p.caught_at >= cfg.t("keeper_hold_time"):
+				_distribute(p)
+			return
 		if p.hold_timer < cfg.t("keeper_hold_time"):
 			return
 	var wants_ball := false
@@ -321,8 +409,6 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			elif p.assisted_by >= 0 and state.clock - p.received_at < float(plays.third.window) and (mate.pos.x - p.pos.x) * state.attack_sign(team) >= float(plays.third.forward):
 				bonus = float(plays.third.bonus)
 			value += success * bonus * float(p.traits.risk)
-		if p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range"):
-			value += success * 0.5
 		if mate.is_keeper:
 			value -= 0.15
 		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})

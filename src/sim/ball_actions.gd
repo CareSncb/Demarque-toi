@@ -31,10 +31,17 @@ func _strike_error(p: SimPlayer, base: float) -> float:
 func pass_to(p: SimPlayer, receiver: SimPlayer) -> bool:
 	if not can_kick(p):
 		return false
+	var plan := delivery(p, receiver)
+	_send(p, plan.aim, plan.speed, receiver.id, plan.guided)
+	return true
+
+
+# Evaluate the same lead that will actually be played, including a child's stick.
+func delivery(p: SimPlayer, receiver: SimPlayer) -> Dictionary:
 	if not p.is_human and engine.guides_pass(receiver):
-		var plan := engine.child_pass_plan(receiver)
-		_send(p, plan.aim, plan.speed, receiver.id, true)
-		return true
+		var guided := engine.child_pass_plan(receiver)
+		guided["guided"] = true
+		return guided
 	var lead := receiver.pos
 	var speed := engine.pass_speed_for(p.pos.distance_to(lead))
 	for _i in 2:
@@ -42,8 +49,7 @@ func pass_to(p: SimPlayer, receiver: SimPlayer) -> bool:
 		var projected := receiver.lead_on_route(state, travel) if receiver.run_ready(p, state) else receiver.pos + receiver.vel * travel
 		lead = engine.clamp_to_pitch(projected, 0.5)
 		speed = engine.pass_speed_for(p.pos.distance_to(lead))
-	_send(p, lead, speed, receiver.id)
-	return true
+	return {"aim": lead, "speed": speed, "guided": false, "reachable": true}
 
 
 ## Passes into the space at `point` (no named receiver).
@@ -54,12 +60,19 @@ func pass_to_point(p: SimPlayer, point: Vector2) -> bool:
 	return true
 
 
-func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided := false) -> void:
+func clear_wide(p: SimPlayer, point: Vector2) -> void:
+	if p.has_gloves_on_ball and can_kick(p):
+		_send(p, point, cfg.t("pass_speed_max"), -1, false, true)
+
+
+func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided := false, clearance := false) -> void:
 	var dist := p.pos.distance_to(point)
-	var by_hand := p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range")
+	var by_hand := not clearance and p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range")
 	var lift := 0.0
 	var lane := engine.lane_safety(p.pos, point, p.team, speed)
-	if not by_hand and not guided and dist > cfg.t("chip_distance") and lane < 0.4:
+	if clearance:
+		lift = cfg.t("keeper_clear_lift")
+	elif not by_hand and not guided and dist > cfg.t("chip_distance") and lane < 0.4:
 		lift = cfg.t("chip_lift")
 		speed *= 0.85
 	var spread := cfg.t("pass_error")

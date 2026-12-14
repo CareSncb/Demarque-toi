@@ -527,6 +527,7 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 			ball.pos = p.pos + p.facing * cfg.t("carry_close")
 	if saved_shot:
 		p.has_gloves_on_ball = true
+		p.caught_at = state.clock
 		p.must_pass = true
 		p.facing = Vector2(state.attack_sign(p.team), 0)
 		p.dribble_dir = Vector2.ZERO

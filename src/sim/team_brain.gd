@@ -84,6 +84,14 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 	presser_id = -1
 	carrier.job = "carry"
 	carrier.mark_id = -1
+	if carrier.has_gloves_on_ball:
+		# Three options underneath the forward, with no stale runs from the save.
+		runner_id = -1
+		for mate in mates:
+			mate.job = "support"
+			mate.run_kind = ""
+			mate.mark_id = -1
+		return
 	var previous := state.player(runner_id)
 	if previous != null and previous.run_kind != "" and previous.run_pivot != carrier.id:
 		previous.run_kind = ""

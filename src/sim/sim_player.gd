@@ -115,6 +115,7 @@ var save_target := Vector2.ZERO
 var save_height := 0.0
 var save_lead := 0.0
 var has_gloves_on_ball := false
+var caught_at := -1.0
 ## Set by the AI when it wants to try a standing tackle this tick.
 var wants_tackle := false
 var challenge_until := -1.0

@@ -484,3 +484,57 @@ func test_keeper_second_save_after_rebound() -> void:
 	s.pending_shot = {"team": 0, "from": 4, "time": 5.4}
 	m._contacts()
 	assert_eq(s.events_of("save").size(), 2, "second attempt after recovery")
+
+
+func _keeper_under_pressure(team: int) -> MatchManager:
+	var m := MatchManager.new()
+	m.setup(21)
+	var s := m.state
+	s.restart = {}
+	s.clock = 10.0
+	var keeper := s.keeper(team)
+	var sign := s.attack_sign(team)
+	for rival in s.outfield(1 - team):
+		rival.pos = Vector2(0, 0)
+	var mates := s.outfield(team)
+	for mate in mates:
+		mate.pos = Vector2(0, 0)
+	mates[0].pos = keeper.pos + Vector2(6 * sign, 0)
+	mates[1].pos = keeper.pos + Vector2(5 * sign, -6)
+	s.outfield(1 - team)[0].pos = keeper.pos + Vector2(3 * sign, 0)
+	m._take_control(keeper, true)
+	m.brains[team].assign()
+	s.clock += m.cfg.t("keeper_hold_time") + 0.1
+	return m
+
+
+func test_keeper_outlets_on_both_sides() -> void:
+	for team in 2:
+		var m := _keeper_under_pressure(team)
+		var s := m.state
+		var keeper := s.keeper(team)
+		var mates := s.outfield(team)
+		var left := m.ai.target_for(mates[1], m.brains[team], mates[1].pos)
+		var right := m.ai.target_for(mates[2], m.brains[team], mates[2].pos)
+		assert_true(left.point.y < 0 and right.point.y > 0, "wide options")
+		mates[0].call_until = s.clock + 1.0
+		m.ai.think(keeper, m.brains[team])
+		assert_eq(s.pending_pass.get("target_id", -1), mates[1].id, "avoid the covered central call")
+		assert_eq(keeper.action, "roll_out", "release by hand")
+		assert_true(not s.ball.is_airborne(), "ground pass")
+
+
+func test_keeper_waits_then_clears_a_closed_press() -> void:
+	var m := _keeper_under_pressure(0)
+	var s := m.state
+	var keeper := s.keeper(0)
+	s.outfield(1)[1].pos = keeper.pos + Vector2(2.5, -3)
+	m.ai.think(keeper, m.brains[0])
+	assert_true(keeper.has_gloves_on_ball and s.pending_pass.is_empty(), "wait for movement")
+	var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	for game: MatchManager in [m, other]:
+		game.state.clock += game.cfg.t("keeper_max_hold")
+		game.ai.think(game.state.keeper(0), game.brains[0])
+	assert_true(s.ball.is_airborne() and not keeper.has_gloves_on_ball, "clear over the press")
+	assert_true(s.ball.vel.x > 0 and absf(s.ball.vel.y) > 1, "wide and forward")
+	assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "reproducible restart")
