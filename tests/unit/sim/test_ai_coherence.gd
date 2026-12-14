@@ -127,3 +127,74 @@ func test_human_player_obeys_the_controller() -> void:
 	m.run_seconds(1.0)
 	assert_true(me.pos.y - start.y > 2.0, "the child's player runs where the controller points")
 	assert_false(me.job.is_empty(), "the child still gets a recommended job")
+
+
+func test_child_carry_cut_and_replay() -> void:
+	var m := MatchManager.new()
+	m.setup(3, "LEFT")
+	var p := m.human()
+	var dt := m.cfg.t("fixed_dt")
+	m.state.carrier_id = p.id
+	m.state.ball.place(p.pos)
+	m.controller.set_move(Vector2.RIGHT)
+	m._drive_human(p, dt)
+	var initial := p.desired_speed
+	for i in 20:
+		m._drive_human(p, dt)
+	assert_true(p.desired_speed > initial, "holding the stick accelerates")
+	p.vel = Vector2.RIGHT * p.max_speed
+	var high := 0.0
+	var low := INF
+	for i in 30:
+		m._guide_ball(p, dt)
+		var gap := p.pos.distance_to(m.state.ball.pos)
+		high = maxf(high, gap)
+		low = minf(low, gap)
+	assert_true(high - low > 0.25 and high < m.cfg.t("touch_reach"), "rhythmic touches stay close")
+	m.controller.set_move(Vector2.DOWN)
+	var saved := m.controller.capture()
+	m._drive_human(p, dt)
+	var cut := p.vel
+	assert_true(cut.y > cut.x, "a quick change cuts inside")
+	m.controller.restore(saved)
+	p.vel = Vector2.RIGHT * p.max_speed
+	m._drive_human(p, dt)
+	assert_eq(p.vel, cut, "same inputs reproduce the cut")
+
+
+func test_directed_reception_and_protection() -> void:
+	var m := MatchManager.new()
+	m.setup(3, "LEFT")
+	var p := m.human()
+	m.controller.set_move(Vector2.UP)
+	m._take_control(p, false)
+	assert_true(m.state.ball.pos.y < p.pos.y, "first touch follows the stick")
+	m.state.team_players(1)[0].pos = p.pos + Vector2.RIGHT
+	m.controller.set_move(Vector2.ZERO)
+	m.controller.request_tackle()
+	m._drive_human(p, m.cfg.t("fixed_dt"))
+	assert_eq(p.action, "shield", "protect when standing")
+	for i in 5:
+		m._guide_ball(p, m.cfg.t("fixed_dt"))
+	assert_true(m.state.ball.pos.x < p.pos.x, "body between ball and defender")
+
+
+func test_single_short_outlet_under_pressure() -> void:
+	var m := MatchManager.new()
+	m.setup(3, "LEFT")
+	var p := m.human()
+	m.state.carrier_id = p.id
+	p.pos = Vector2.ZERO
+	p.dribble_dir = Vector2.RIGHT
+	m.state.team_players(1)[0].pos = Vector2.RIGHT
+	var count := 0
+	for mate in m.state.teammates(p):
+		if not mate.is_keeper:
+			mate.job = "support"
+	for mate in m.state.teammates(p):
+		if mate.job == "support" and m.ai._offer_outlet(mate, p):
+			count += 1
+			var target := m.ai.target_for(mate, m.brains[0], mate.pos)
+			var point: Vector2 = target["point"]
+			assert_true(point.x < p.pos.x and absf(point.y) > 3.0, "diagonal behind the child")
+	assert_eq(count, 1, "only one teammate comes short")

@@ -23,7 +23,7 @@ func record(state: MatchState) -> void:
 	var ball := Vector3(state.ball.pos.x, state.ball.height, state.ball.pos.y)
 	if not snapshots.is_empty() and state.clock < float(snapshots[-1]["t"]):
 		snapshots.clear()
-	snapshots.append({"t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
+	snapshots.append({"carrier": state.carrier_id, "t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
 	while snapshots.size() > 2 and float(snapshots[-1]["t"]) - float(snapshots[0]["t"]) > keep_seconds:
 		snapshots.pop_front()
 
@@ -62,4 +62,4 @@ func sample(t: float) -> Dictionary:
 		facings.append(facing.normalized() if facing.length() > 0.001 else fb[i])
 		velocities.append((b[i] - a[i]) / span if t1 > t0 else Vector2.ZERO)
 	var ball: Vector3 = (older["ball"] as Vector3).lerp(newer["ball"], w)
-	return {"pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}
+	return {"carrier": older.get("carrier", -1), "pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}

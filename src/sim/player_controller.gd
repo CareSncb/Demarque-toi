@@ -10,6 +10,13 @@ var active := false
 var manual := false
 var assist_idle := false
 var idle_seconds := 0.0
+var held := 0.0
+var last_heading := Vector2.ZERO
+var flick_age := 0.0
+var skill_left := 0.0
+var recovery := 0.0
+var protecting := false
+var stride := 0.0
 var _pass_point: Variant = null
 var _shoot := false
 var _tackle := false
@@ -46,11 +53,19 @@ func request_tackle() -> void:
 
 ## Everything the controller holds, to replay the same inputs later.
 func capture() -> Dictionary:
-	return {"manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
+	return {"held": held, "heading": last_heading, "age": flick_age, "skill": skill_left,
+		"recovery": recovery, "protect": protecting, "stride": stride, "manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
 
 
 ## Puts back what capture() returned.
 func restore(data: Dictionary) -> void:
+	held = float(data.get("held", 0.0))
+	last_heading = data.get("heading", Vector2.ZERO)
+	flick_age = float(data.get("age", 0.0))
+	skill_left = float(data.get("skill", 0.0))
+	recovery = float(data.get("recovery", 0.0))
+	protecting = bool(data.get("protect", false))
+	stride = float(data.get("stride", 0.0))
 	manual = bool(data.get("manual", false))
 	assist_idle = bool(data.get("assist_idle", false))
 	idle_seconds = float(data.get("idle_seconds", 0.0))

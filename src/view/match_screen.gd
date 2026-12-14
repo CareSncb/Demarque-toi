@@ -31,6 +31,7 @@ var forced_stick := Vector2.ZERO
 ## QA captures only: the child's player is steered as a child who does what the
 ## team needs would steer it (runs to the AI's place, passes to the best mate).
 var follow_team := false
+var _local_lead := Vector2.ZERO
 ## Player id the camera films up close (QA captures only), -1 = normal camera.
 var close_up_id := -1
 ## The coach: analysis of the child's play and the corrections it shows.
@@ -869,6 +870,20 @@ func render(delta: float) -> void:
 	var facings: PackedVector2Array = view["facing"]
 	var velocities: PackedVector2Array = view["vel"]
 	var ball: Vector3 = view["ball"]
+	# Follow the latest local step, leaving recorded snapshots and replay intact.
+	var child := manager.human()
+	if child != null and replay == null and not follow_team:
+		var id := child.id
+		var lead := Vector2.ZERO
+		if manager.controller.active and manager.state.in_play() and (int(view["carrier"]) == id) == (manager.state.carrier_id == id):
+			lead = (child.pos - positions[id]).limit_length(child.max_speed * animator.view_delay)
+		_local_lead = _local_lead.move_toward(lead, delta * child.max_speed * 2.0)
+		positions[id] += _local_lead
+		if int(view["carrier"]) == id:
+			ball += Vector3(_local_lead.x, 0.0, _local_lead.y)
+		if not lead.is_zero_approx():
+			velocities[id] = child.vel
+			facings[id] = child.facing
 	ball.y += GameData.view("ball_radius")
 	var nearest := INF
 	var displayed := ball
@@ -1022,7 +1037,10 @@ func _update_hud() -> void:
 		var has_ball := state.carrier_id == me.id
 		var c := state.carrier()
 		var can_tackle := c != null and c.team != me.team and c.pos.distance_to(me.pos) < manager.cfg.t("tackle_range") + 1.5
-		controls.show_buttons(has_ball, can_tackle)
+		var skill := ""
+		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
+			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
+		controls.show_buttons(has_ball, can_tackle, skill)
 
 
 # --- Child input ------------------------------------------------------------

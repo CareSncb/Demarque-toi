@@ -97,7 +97,11 @@ func step(dt: float) -> void:
 	if state.in_play():
 		_tackles()
 		_carry_ball(dt)
-		state.ball.step(dt, cfg)
+		var carrier := state.carrier()
+		if _guided(carrier):
+			_guide_ball(carrier, dt)
+		else:
+			state.ball.step(dt, cfg)
 		_contacts()
 		_check_possession()
 		_check_out_of_play()
@@ -116,7 +120,7 @@ func _think(dt: float) -> void:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
 		if p.is_human and controller.active and p.job != "take":
-			_drive_human(p)
+			_drive_human(p, dt)
 			continue
 		if p.think_timer > 0.0:
 			continue
@@ -124,14 +128,53 @@ func _think(dt: float) -> void:
 		ai.think(p, brains[p.team])
 
 
-func _drive_human(p: SimPlayer) -> void:
+func nearest_threat(p: SimPlayer) -> SimPlayer:
+	var nearest: SimPlayer = null
+	var distance := cfg.t("skill_range")
+	for other in state.players:
+		var gap := other.pos.distance_to(p.pos)
+		if other.team != p.team and gap < distance:
+			distance = gap
+			nearest = other
+	return nearest
+
+
+func _drive_human(p: SimPlayer, dt: float) -> void:
 	var move := controller.move
-	p.target = p.pos + move * 2.0
-	p.desired_speed = move.length() * p.max_speed
-	if state.carrier_id == p.id:
-		p.dribble_dir = move.normalized() if move.length() > 0.2 else Vector2.ZERO
-	else:
-		p.dribble_dir = Vector2.ZERO
+	var strength := move.length()
+	var heading := move.normalized()
+	var carrying := state.carrier_id == p.id
+	controller.skill_left = maxf(0.0, controller.skill_left - dt) if carrying else 0.0
+	controller.recovery = maxf(0.0, controller.recovery - dt)
+	controller.held = controller.held + dt if strength >= cfg.t("run_threshold") else 0.0
+	controller.flick_age += dt
+	if strength >= cfg.t("run_threshold"):
+		if carrying and not p.must_pass and controller.recovery <= 0.0 and controller.flick_age <= cfg.t("cut_window") and not controller.last_heading.is_zero_approx() and heading.dot(controller.last_heading) < cfg.t("cut_angle_cos"):
+			p.vel = p.vel.lerp(heading * p.vel.length(), cfg.t("cut_grip"))
+			controller.recovery = cfg.t("skill_recovery")
+			controller.stride = 0.0
+			p.set_action("dribble", state.clock)
+		controller.last_heading = heading
+		controller.flick_age = 0.0
+	if carrying and not p.must_pass and controller.take_tackle() and controller.recovery <= 0.0:
+		var threat := nearest_threat(p)
+		if threat != null:
+			controller.protecting = strength < cfg.t("run_threshold")
+			controller.skill_left = cfg.t("skill_duration")
+			controller.recovery = cfg.t("skill_recovery")
+			if not controller.protecting:
+				var side := heading.orthogonal()
+				if side.dot(threat.pos - p.pos) > 0.0:
+					side = -side
+				p.vel = (p.vel + side * cfg.t("skill_side_speed")).limit_length(p.max_speed)
+			p.set_action("shield" if controller.protecting else "dribble", state.clock)
+	var shielding := controller.skill_left > 0.0 and controller.protecting
+	var ramp := minf(1.0, controller.held / cfg.t("run_hold_seconds"))
+	p.target = p.pos if carrying and p.must_pass else p.pos + heading * cfg.t("arrive_radius")
+	p.desired_speed = strength * p.max_speed * lerpf(cfg.t("run_initial_speed"), 1.0, ramp)
+	if shielding:
+		p.desired_speed = 0.0
+	p.dribble_dir = heading if carrying and not p.must_pass and not shielding and strength > 0.2 else Vector2.ZERO
 	var point: Variant = controller.take_pass()
 	if point != null and state.carrier_id == p.id:
 		var target_point: Vector2 = point
@@ -184,11 +227,18 @@ func _tackles() -> void:
 
 ## The carrier runs with the ball: close control when slow, small pushes ahead
 ## when running (the ball rolls free between touches and can be stolen).
+func _guided(p: SimPlayer) -> bool:
+	return p != null and p.is_human and controller.active and not p.must_pass and (
+		not controller.move.is_zero_approx() or controller.skill_left > 0.0)
+
+
 func _carry_ball(dt: float) -> void:
 	var c := state.carrier()
 	if c == null:
 		return
 	var ball := state.ball
+	if _guided(c):
+		return
 	var dist := c.pos.distance_to(ball.pos)
 	if dist > cfg.t("touch_reach") + 0.4:
 		return
@@ -203,6 +253,28 @@ func _carry_ball(dt: float) -> void:
 	var ahead := (ball.pos - c.pos).dot(dir)
 	if dist < cfg.t("touch_reach") and c.kick_cooldown <= 0.0 and (ahead < 0.45 or ball.speed() < c.vel.length()):
 		actions.dribble_touch(c, dir)
+
+
+## Controlled touches replace free rolling only during active possession.
+func _guide_ball(p: SimPlayer, dt: float) -> void:
+	var ball := state.ball
+	var speed := clampf(p.vel.length() / p.max_speed, 0.0, 1.0)
+	var dir := p.dribble_dir
+	var offset := p.facing * cfg.t("carry_close")
+	if dir.is_zero_approx():
+		var threat := nearest_threat(p)
+		if threat != null:
+			offset = p.pos.direction_to(threat.pos) * -cfg.t("carry_close")
+	else:
+		controller.stride = fmod(controller.stride + dt * lerpf(cfg.t("carry_walk_hz"), cfg.t("carry_run_hz"), speed), 2.0)
+		var pulse := 0.5 - 0.5 * cos(TAU * controller.stride)
+		var reach := lerpf(cfg.t("carry_close"), cfg.t("carry_extended"), pulse * speed)
+		offset = dir * reach + dir.orthogonal() * sin(PI * controller.stride) * cfg.t("carry_side")
+	var before := ball.pos
+	ball.pos = before.move_toward(p.pos + offset, (p.vel.length() + cfg.t("carry_rate")) * dt)
+	ball.vel = (ball.pos - before) / dt
+	ball.height = 0.0
+	ball.vz = 0.0
 
 
 func _contacts() -> void:
@@ -239,6 +311,8 @@ func _contacts() -> void:
 		chance = clampf(1.0 - hard * (1.25 - best.skill), 0.05, 1.0)
 		if ball.height > 0.5:
 			chance *= 0.7
+	if best.is_human and controller.active and not controller.move.is_zero_approx() and not shot_on:
+		chance = maxf(chance, cfg.t("receive_assist"))
 	if state.rng.randf() < chance:
 		_take_control(best, hands and shot_on)
 	else:
@@ -274,6 +348,12 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 	p.hold_timer = 0.0
 	p.think_timer = minf(p.think_timer, p.reaction)
 	p.job = "carry"
+	if p.is_human and controller.active and not saved_shot:
+		controller.stride = 0.0
+		p.dribble_dir = controller.move.normalized()
+		if not p.dribble_dir.is_zero_approx():
+			p.facing = p.dribble_dir
+			ball.pos = p.pos + p.facing * cfg.t("carry_close")
 	if saved_shot:
 		p.set_action("save", state.clock)
 		state.log_event("save", p.team, p.id, {"parried": false})

@@ -41,6 +41,35 @@ func think(p: SimPlayer, brain: TeamBrain) -> void:
 ## ({} for the carrier). Shared by the AI and by PositionAnalyzer, so the place
 ## recommended to the child is exactly the one an AI teammate would take.
 ## `current` is the previous target (small bonus against twitching).
+func _offer_outlet(p: SimPlayer, carrier: SimPlayer) -> bool:
+	var pressed := false
+	var dist := p.pos.distance_squared_to(carrier.pos)
+	for other in state.players:
+		var gap := other.pos.distance_squared_to(carrier.pos)
+		if other.team != p.team:
+			if gap < pow(cfg.t("skill_range"), 2):
+				pressed = true
+		elif other.job == "support" and (gap < dist or (gap == dist and other.id < p.id)):
+			return false
+	return pressed
+
+
+## A single short option behind the dribbler. Prefer a clear passing lane.
+func _outlet(p: SimPlayer, carrier: SimPlayer, home: Vector2) -> Vector2:
+	var best := p.pos
+	var score := -INF
+	for side: float in [-1.0, 1.0]:
+		var point := carrier.pos + Vector2(-state.attack_sign(p.team) * cfg.t("outlet_depth"), side * cfg.t("outlet_width"))
+		if engine.clamp_to_pitch(point, 0.8) != point:
+			continue
+		var parts := engine.support_value(p, point, carrier.pos, home)
+		var value := float(parts["score"]) + float(parts["open"]) - p.pos.distance_to(point) / cfg.half_width
+		if value > score:
+			score = value
+			best = point
+	return best
+
+
 func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 	match p.job:
 		"carry":
@@ -53,6 +82,8 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var search := engine.support_search(p, from, brain != null and brain.phase == "transition_attack", current)
 			var home: Vector2 = search["home"]
 			var best := engine.best_support_point(p, from, home, search["current"], search["min_ahead"])
+			if c != null and c.is_human and not c.dribble_dir.is_zero_approx() and _offer_outlet(p, c):
+				return {"point": _outlet(p, c, home), "sprint": true}
 			return {"point": best["point"], "sprint": false}
 		"run":
 			var run := engine.run_point(p, state.ball.pos)

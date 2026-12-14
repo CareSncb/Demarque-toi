@@ -34,10 +34,14 @@ func _ready() -> void:
 
 
 ## Shows PASSE/TIR when the child has the ball, TACLE when he can tackle.
-func show_buttons(has_ball: bool, can_tackle: bool) -> void:
+func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "") -> void:
 	(_buttons["pass"] as Button).visible = has_ball
 	(_buttons["shoot"] as Button).visible = has_ball
-	(_buttons["tackle"] as Button).visible = can_tackle and not has_ball
+	var action := _buttons["tackle"] as Button
+	action.visible = (can_tackle and not has_ball) or skill != ""
+	action.text = GameData.text(skill if skill != "" else "tackle")
+	action.add_theme_font_size_override("font_size", 22 if skill != "" else 26)
+	action.position.y = size.y - action.size.y - 18.0 - (action.size.y + 18.0 if has_ball else 0.0)
 
 
 ## Current joystick vector (tests).
