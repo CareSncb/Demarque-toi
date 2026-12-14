@@ -90,6 +90,7 @@ func step(dt: float) -> void:
 			controller.take_pass()
 			controller.take_shot()
 			controller.take_tackle()
+			controller.take_slide()
 			controller.take_call()
 			_check_clock()
 			return
@@ -109,7 +110,10 @@ func step(dt: float) -> void:
 	for p in state.players:
 		if p.is_keeper and state.in_play():
 			_guard_goal(p)
-		p.steer(dt, cfg)
+		if _sliding(p):
+			_slide_step(p, dt)
+		else:
+			p.steer(dt, cfg)
 		if p.run_kind == "double_run":
 			p.run_retreat = maxf(p.run_retreat, (p.run_origin.x - p.pos.x) * state.attack_sign(p.team))
 			var turn := float(cfg.tuning.team_play.plays.double_run.turn)
@@ -144,8 +148,9 @@ func _think(dt: float) -> void:
 	for p in state.players:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
-		if p.dives_until > state.clock:
+		if _sliding(p) or p.dives_until > state.clock:
 			if p.is_human:
+				controller.take_slide()
 				controller.take_tackle()
 				controller.take_shot()
 				if not p.has_gloves_on_ball:
@@ -226,6 +231,77 @@ func _guard_goal(p: SimPlayer) -> void:
 	state.log_event("dive", p.team, p.id, {"high": ghost.height > 1.0, "side": p.skill_side})
 
 
+func _sliding(p: SimPlayer) -> bool:
+	return state.clock - p.slide_started < cfg.t("slide_duration")
+
+
+func can_slide(p: SimPlayer) -> bool:
+	if not cfg.flag("slide_tackles") or not state.in_play() or p.tackle_cooldown > 0.0 or p.dives_until > state.clock:
+		return false
+	var c := state.carrier()
+	if c != null and (c.team == p.team or c.has_gloves_on_ball or state.clock < c.settle_until):
+		return false
+	if c == null and state.pending_pass.get("team", -1) == p.team:
+		return false
+	return p.pos.distance_to(state.ball.pos) <= cfg.t("slide_range") and state.ball.height < 0.55
+
+
+func _begin_slide(p: SimPlayer) -> void:
+	var aim := state.ball.pos + state.ball.vel.limit_length(4.0) * 0.12
+	p.slide_dir = p.pos.direction_to(aim)
+	if p.slide_dir.is_zero_approx():
+		p.slide_dir = p.facing
+	p.facing = p.slide_dir
+	p.slide_started = state.clock
+	p.slide_contact = false
+	p.challenge_until = -1.0
+	p.wants_tackle = false
+	p.tackle_cooldown = cfg.t("slide_cooldown")
+	p.set_action("slide", state.clock)
+	state.log_event("slide", p.team, p.id)
+
+
+func _slide_step(p: SimPlayer, dt: float) -> void:
+	# Integrate the decelerating skid exactly, then keep the body planted to rise.
+	var age := state.clock - p.slide_started
+	var drive := cfg.t("slide_drive")
+	var start := clampf(age / drive, 0.0, 1.0)
+	var end := clampf((age + dt) / drive, 0.0, 1.0)
+	var travel := cfg.t("slide_distance") * (end - start) * (2.0 - start - end)
+	p.vel = p.slide_dir * travel / dt
+	p.pos += p.vel * dt
+	p.target = p.pos
+	p.desired_speed = 0.0
+
+
+func _slide_ball(p: SimPlayer, c: SimPlayer) -> bool:
+	var age := state.clock - p.slide_started
+	if p.slide_contact or age < 0.065 or age > cfg.t("slide_drive") or state.ball.height > 0.33:
+		return false
+	if c != null and (c.team == p.team or c.has_gloves_on_ball or state.clock < c.settle_until):
+		return false
+	var offset := state.ball.pos - p.pos
+	var reach := cfg.t("slide_reach") * smoothstep(0.0, 0.16, age)
+	var closest := p.slide_dir * clampf(offset.dot(p.slide_dir), 0.0, reach)
+	if offset.distance_to(closest) > cfg.t("player_radius") + 0.12:
+		return false
+	p.slide_contact = true
+	state.carrier_id = -1
+	state.ball.kick(p.slide_dir, 4.2)
+	state.last_touch_team = p.team
+	state.last_touch_id = p.id
+	if c != null:
+		c.stun = cfg.t("tackle_stun") * 0.48
+		state.log_event("tackle_won", p.team, p.id, {"against": c.id, "sliding": true})
+	elif not state.pending_pass.is_empty() and state.pending_pass.team != p.team:
+		state.log_event("interception", p.team, p.id, {"from": state.pending_pass.from})
+	elif not state.pending_shot.is_empty() and state.pending_shot.team != p.team:
+		state.log_event("block", p.team, p.id)
+	state.pending_pass = {}
+	state.pending_shot = {}
+	return true
+
+
 func can_challenge(p: SimPlayer) -> bool:
 	if not state.in_play() or not cfg.flag("standing_tackles") or p.tackle_cooldown > 0.0:
 		return false
@@ -241,6 +317,12 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 	var strength := move.length()
 	var heading := move.normalized()
 	var carrying := state.carrier_id == p.id
+	if controller.take_slide() and can_slide(p):
+		_begin_slide(p)
+		controller.take_tackle()
+		controller.take_pass()
+		controller.take_shot()
+		return
 	controller.skill_left = maxf(0.0, controller.skill_left - dt) if carrying else 0.0
 	controller.recovery = maxf(0.0, controller.recovery - dt)
 	controller.held = controller.held + dt if strength >= cfg.t("run_threshold") else 0.0
@@ -293,8 +375,14 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			actions.pass_to(p, receiver)
 		else:
 			actions.pass_to_point(p, target_point)
-	if controller.take_shot() and state.carrier_id == p.id and not p.has_gloves_on_ball:
-		actions.shoot(p, engine.shot_quality(p.pos, p.team)["aim"])
+	if controller.take_shot():
+		if state.carrier_id == p.id and not p.has_gloves_on_ball:
+			actions.shoot(p, engine.shot_quality(p.pos, p.team)["aim"])
+		elif can_finish_pass(p):
+			state.pending_pass["shoot_on_arrival"] = true
+	if controller.assist_idle and strength < 0.2 and can_finish_pass(p) and state.pending_pass.get("shoot_on_arrival", false):
+		p.target = state.pending_pass.point
+		p.desired_speed = minf(p.max_speed, p.pos.distance_to(p.target) / dt)
 	# A press can precede the opponent's first touch. Only commit within reach.
 	p.wants_tackle = false
 	var pressed := controller.take_tackle()
@@ -337,6 +425,9 @@ func _keep_in_bounds() -> void:
 
 func _tackles() -> void:
 	var c := state.carrier()
+	for player in state.players:
+		if _sliding(player) and _slide_ball(player, c):
+			return
 	if c == null or c.has_gloves_on_ball or state.clock < c.settle_until:
 		return
 	for p in state.players:
@@ -413,6 +504,35 @@ func _intended_child(p: SimPlayer) -> bool:
 	return engine.guides_pass(p) and state.pending_pass.get("target_id", -1) == p.id and state.pending_pass.get("team", -1) == p.team
 
 
+func can_finish_pass(p: SimPlayer) -> bool:
+	var delivery := state.pending_pass
+	if not state.in_play() or state.carrier_id >= 0 or p.is_keeper or delivery.get("target_id", -1) != p.id or delivery.get("team", -1) != p.team:
+		return false
+	var point: Vector2 = delivery.get("point", p.pos)
+	return point.distance_to(state.opp_goal(p.team)) <= cfg.t("finish_range")
+
+
+func _first_time(p: SimPlayer) -> bool:
+	if not can_finish_pass(p) or not actions.can_kick(p) or state.ball.height > cfg.t("finish_height"):
+		return false
+	if state.ball.pos.distance_to(state.opp_goal(p.team)) > cfg.t("finish_range") + cfg.t("control_radius"):
+		return false
+	var delivery := state.pending_pass
+	var shot := engine.shot_quality(state.ball.pos, p.team)
+	if p.is_human and controller.active:
+		if not delivery.get("shoot_on_arrival", false):
+			return false
+	elif not delivery.get("cross", false) or float(shot.quality) < cfg.t("finish_quality"):
+		return false
+	if not p.traits.is_empty():
+		_link_play(p)
+	p.run_kind = ""
+	p.call_until = -1.0
+	state.log_event("pass_complete", p.team, delivery.from, {"to": p.id})
+	state.log_event("first_time", p.team, p.id, {"from": delivery.from, "height": state.ball.height})
+	return actions.shoot(p, shot.aim, true)
+
+
 func _contacts() -> void:
 	var ball := state.ball
 	# A ball under the carrier's control can only be won by a tackle.
@@ -422,7 +542,7 @@ func _contacts() -> void:
 	var best: SimPlayer = null
 	var best_dist := INF
 	for p in state.players:
-		if p.id == state.carrier_id or p.kick_cooldown > 0.0 or p.stun > 0.0:
+		if p.id == state.carrier_id or p.kick_cooldown > 0.0 or p.stun > 0.0 or _sliding(p):
 			continue
 		var reach := cfg.t("control_radius")
 		if _intended_child(p) and ball.height <= cfg.t("carry_close"):
@@ -445,6 +565,8 @@ func _contacts() -> void:
 			best = p
 			best_dist = dist
 	if best == null:
+		return
+	if _first_time(best):
 		return
 	var relative := (ball.vel - best.vel).length()
 	var hands := best.is_keeper and cfg.flag("keeper_hands_in_area") and state.in_own_area(best.team, best.pos)
@@ -636,6 +758,7 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 		member.dives_until = -1.0
 		member.call_until = -1.0
 		member.challenge_until = -1.0
+		member.slide_started = -100.0
 		member.settle_until = -1.0
 		member.assisted_by = -1
 		member.run_kind = ""
@@ -738,7 +861,7 @@ func _line_up() -> void:
 		if p == taker:
 			spot = Vector2(-state.attack_sign(p.team) * 0.5, 0.0)
 		elif p.team == taker.team and p.role == "FWD":
-			spot = engine.anchor(taker, "kickoff")
+			spot = Vector2(-state.attack_sign(p.team) * cfg.t("kickoff_forward_depth"), 0.0)
 		elif p.team != taker.team and spot.length() < cfg.rule("restart_min_distance"):
 			spot = spot.normalized() * cfg.rule("restart_min_distance")
 		p.pos = spot

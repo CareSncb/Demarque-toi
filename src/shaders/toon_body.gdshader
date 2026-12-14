@@ -111,6 +111,10 @@ void fragment() {
 	} else if (region == 4 && keeper_gloves && abs(x) > 0.68) {
 		albedo = gloves_color.rgb;
 	}
+	if (region == 3) {
+		float fold = sin(48.0 * y + 7.0 * sin(11.0 * x));
+		albedo *= 0.96 + 0.065 * fold * (1.0 - smoothstep(1.02, 1.42, y));
+	}
 	ALBEDO = albedo;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -122,7 +126,7 @@ void light() {
 	bool head = rest.y >= 1.58;
 	float band = head ? face_light_band : light_band;
 	float ndl = dot(NORMAL, LIGHT);
-	float lit = smoothstep(band - band_softness, band + band_softness, ndl);
+	float lit = mix(smoothstep(band - band_softness, band + band_softness, ndl), clamp(0.24 + 0.82 * ndl, 0.0, 1.0), 0.78);
 	// Shadows (hair, other players) give a flat shade too, softened on faces.
 	float shadow = smoothstep(0.4, 0.6, ATTENUATION);
 	if (head) shadow = mix(1.0, shadow, 0.35);

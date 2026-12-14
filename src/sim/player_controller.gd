@@ -20,6 +20,7 @@ var stride := 0.0
 var _pass_point: Variant = null
 var _shoot := false
 var _tackle := false
+var _slide := false
 var _call := false
 
 
@@ -56,6 +57,18 @@ func request_shot() -> void:
 
 
 ## Asks for a standing tackle.
+func request_slide() -> void:
+	_slide = true
+	active = true
+	idle_seconds = 0.0
+
+
+func take_slide() -> bool:
+	var wanted := _slide
+	_slide = false
+	return wanted
+
+
 func request_tackle() -> void:
 	_tackle = true
 	active = true
@@ -65,7 +78,7 @@ func request_tackle() -> void:
 ## Everything the controller holds, to replay the same inputs later.
 func capture() -> Dictionary:
 	return {"call": _call, "held": held, "heading": last_heading, "age": flick_age, "skill": skill_left,
-		"recovery": recovery, "protect": protecting, "stride": stride, "manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
+		"recovery": recovery, "protect": protecting, "stride": stride, "manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle, "slide": _slide}
 
 
 ## Puts back what capture() returned.
@@ -86,6 +99,7 @@ func restore(data: Dictionary) -> void:
 	_pass_point = data["pass"]
 	_shoot = data["shoot"]
 	_tackle = data["tackle"]
+	_slide = data.get("slide", false)
 
 
 ## Returns and clears the pending pass point (null if none).

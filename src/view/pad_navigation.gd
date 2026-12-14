@@ -50,6 +50,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.pressed:
 		return
+	if game != null and game.bubble != null and game.bubble.waiting:
+		if event.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
+			game.resume_correction()
+		return
 	if game != null and game.pad_playing():
 		game.pad_action(event.button_index)
 	elif game != null and game._pause_layer.visible and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_B]:
@@ -76,6 +80,9 @@ func _process(delta: float) -> void:
 		_dot.hide()
 		return
 	var game := screen.call() as MatchScreen
+	if game != null and game.bubble != null and game.bubble.waiting:
+		_dot.hide()
+		return
 	if game != null and game.pad_playing():
 		_dot.hide()
 		return

@@ -11,7 +11,7 @@
   "halves": 2,
   "offside": false,
   "standing_tackles": true,
-  "slide_tackles": false,
+  "slide_tackles": true,
   "restart_min_distance": 3.0,
   "kick_in_dribble_allowed": true,
   "keeper_hands_in_area": true,

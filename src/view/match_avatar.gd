@@ -128,6 +128,8 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 	elif gesture.has("move"):
 		var progress := clampf((_time - float(gesture.start)) / float(gesture.duration), 0.0, 1.0)
 		pose.duel(gesture.move, float(gesture.get("side", 1.0)), progress, ball)
+	elif gesture.action == "slide":
+		pose.slide(gesture, _time)
 	elif gesture.action == "tackle":
 		pose.challenge(gesture, _time - float(gesture.contact_at), ball)
 	elif gesture["variant"] != "":
@@ -145,7 +147,7 @@ func touch_ball(ball: Vector3) -> Vector3:
 	meet.y = maxf(meet.y, radius)
 	var weight := 1.0 - smoothstep(0.0, GameData.view("kick_prepare"), absf(age))
 	var departure: Vector3 = gesture["ball_velocity"] if age >= 0.0 and gesture["action"] != "control" else Vector3.ZERO
-	if age < 0.0 and gesture["action"] == "control":
+	if age < 0.0 and (gesture["action"] == "control" or gesture.get("first_time", false)):
 		departure = gesture["incoming"]
 	var rest: Vector3 = gesture["rest"]
 	if absf(age) < 0.045:

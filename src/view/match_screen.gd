@@ -287,13 +287,22 @@ func _build_hud() -> void:
 	controls.pass_pressed.connect(_on_pass_pressed)
 	controls.shoot_pressed.connect(func() -> void: manager.controller.request_shot())
 	controls.tackle_pressed.connect(func() -> void: manager.controller.request_tackle())
+	controls.slide_pressed.connect(func() -> void: manager.controller.request_slide())
 	_score_label = Label.new()
 	_score_label.position = Vector2(0, 6)
 	_score_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_score_label.add_theme_font_size_override("font_size", 22)
+	_score_label.add_theme_font_size_override("font_size", 18)
 	_score_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_score_label.add_theme_constant_override("outline_size", 8)
+	var score_style := StyleBoxFlat.new()
+	score_style.bg_color = Color("#0a1e35ed")
+	score_style.border_color = Color("#ffc44d")
+	score_style.border_width_bottom = 3
+	score_style.set_corner_radius_all(7)
+	score_style.set_content_margin_all(4.0)
+	score_style.content_margin_left = 14.0
+	score_style.content_margin_right = 14.0
+	_score_label.add_theme_stylebox_override("normal", score_style)
 	_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_score_label)
 	_banner = Label.new()
@@ -312,9 +321,12 @@ func _build_hud() -> void:
 		hint.add_theme_font_size_override("font_size", 14)
 		hint.add_theme_color_override("font_outline_color", Color.BLACK)
 		hint.add_theme_constant_override("outline_size", 5)
-		hint.position = Vector2(78, 42)
+		hint.position = Vector2(78, 50)
 		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(hint)
+		var fade := hint.create_tween()
+		fade.tween_interval(4.0)
+		fade.tween_property(hint, "modulate:a", 0.0, 0.55)
 	var pause := Button.new()
 	pause.text = "II"
 	pause.custom_minimum_size = Vector2(56, 56)
@@ -326,6 +338,7 @@ func _build_hud() -> void:
 	bubble = CoachBubble.new()
 	layer.add_child(bubble)
 	bubble.shown.connect(_on_coach_said)
+	bubble.resume_button.pressed.connect(resume_correction)
 	_replay_label = Label.new()
 	_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_replay_label.add_theme_font_size_override("font_size", 30)
@@ -366,7 +379,7 @@ func _attach_coach(c: EducationalFeedback) -> void:
 	c.hint_changed.connect(func(hint: Dictionary) -> void:
 		if hint.is_empty():
 			bubble.settle())
-	c.message.connect(bubble.show_message)
+	c.message.connect(_coach_message)
 	c.card_requested.connect(_open_card)
 
 
@@ -397,6 +410,27 @@ func _build_pause_menu() -> Control:
 
 
 ## A coach message: its chime, and the coach's voice says it.
+func _coach_message(text: String, level: int, kind: String) -> void:
+	if text.strip_edges().is_empty() or bubble.waiting or card.visible or summary.visible:
+		return
+	bubble.show_message(text, level, kind)
+	if level > 0 and kind in ["prompt", "explain"] and not get_tree().paused:
+		controls.release_stick()
+		bubble.lock_message(true)
+		get_tree().paused = true
+
+
+func resume_correction() -> void:
+	if not bubble.waiting:
+		return
+	bubble.lock_message(false)
+	var audio := AudioManager.find(self)
+	if audio != null:
+		audio.stop_voice()
+	if not card.visible and not _pause_layer.visible:
+		get_tree().paused = false
+
+
 func _on_coach_said(text: String, _level: int, kind: String) -> void:
 	var audio := AudioManager.find(self)
 	if audio == null:
@@ -426,6 +460,7 @@ func _set_paused(paused: bool) -> void:
 
 ## Level-3 correction at a stoppage: the situation from above, then back to play.
 func _open_card(data: Dictionary) -> void:
+	resume_correction()
 	var colors: Array[Color] = []
 	for team in _teams():
 		colors.append(team.kit.get("main", Color.WHITE))
@@ -463,7 +498,7 @@ func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary
 	if replay_mode == "play":
 		replay.coach.texts = coach.texts
 		replay.coach.hint_changed.connect(marker.show_hint)
-		replay.coach.message.connect(bubble.show_message)
+		replay.coach.message.connect(_coach_message)
 	else:
 		replay.guide_changed.connect(marker.show_hint)
 	controls.visible = replay_mode == "play"
@@ -655,7 +690,7 @@ func _process_exercise(delta: float) -> void:
 		if session.phase == "play":
 			_read_keyboard()
 		_accumulator = minf(_accumulator + delta * session.speed(), 0.25)
-		while _accumulator >= dt and session.running():
+		while _accumulator >= dt and session.running() and not bubble.waiting:
 			session.step(dt)
 			buffer.record(manager.state)
 			_collect_actions()
@@ -801,6 +836,8 @@ func finish_league() -> Array[String]:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(bubble) and bubble.waiting:
+		get_tree().paused = false
 	if _others_thread != null:
 		_others_cancel["stop"] = true
 		_others_thread.wait_to_finish()
@@ -822,6 +859,8 @@ func _save_moments() -> void:
 # --- Frame update -----------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if bubble.waiting:
+		return
 	if replay != null:
 		_process_replay(delta)
 		return
@@ -842,6 +881,7 @@ func _process(delta: float) -> void:
 		_collect_actions()
 		_accumulator -= dt
 		if get_tree().paused:
+			_accumulator = 0.0
 			break
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
@@ -857,7 +897,7 @@ func _process_replay(delta: float) -> void:
 		_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
 	_accumulator = minf(_accumulator + delta * replay.speed(), 0.25)
-	while _accumulator >= dt and not replay.finished():
+	while _accumulator >= dt and not replay.finished() and not bubble.waiting:
 		replay.step(dt)
 		buffer.record(manager.state)
 		_collect_actions()
@@ -1015,6 +1055,13 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var plan := animator.plan(p.action, p.action_time, variant, foot)
 	plan["facing"] = dir
 	plan["velocity"] = p.vel
+	if p.action == "slide":
+		plan.start = p.action_time
+		plan.contact_at = p.action_time + 0.18
+		plan.duration = manager.cfg.t("slide_duration")
+		plan.full_duration = plan.duration
+		plan.skip = 0.0
+		plan.facing = p.slide_dir
 	if p.action == "dive":
 		plan.start = p.action_time
 		plan.contact_at = p.action_time + p.save_lead
@@ -1039,7 +1086,10 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var reach := float(style["reach"]) * scale_y + radius + GameData.view("boot_contact_offset")
 	var lateral := side * scale_y * (0.17 + float(style["open"]) * 0.085)
 	var rest := p.pos + dir * reach + dir.orthogonal() * lateral
-	plan["rest"] = Vector3(rest.x, radius, rest.y)
+	var first_time := p.action == "shot" and bool(s.pending_shot.get("first_time", false))
+	plan["first_time"] = first_time
+	plan["strike_height"] = s.ball.height / scale_y if first_time else 0.0
+	plan["rest"] = Vector3(rest.x, radius + (s.ball.height if first_time else 0.0), rest.y)
 	plan["at_impact"] = Vector3(s.ball.pos.x, radius + s.ball.height, s.ball.pos.y)
 	plan["incoming"] = (Vector3(s.ball.pos.x, s.ball.height, s.ball.pos.y) - start) / dt
 	plan["ball_velocity"] = Vector3(s.ball.vel.x, s.ball.vz, s.ball.vel.y)
@@ -1091,8 +1141,8 @@ func _update_hud() -> void:
 		_away_name(), minutes, seconds]
 	if session != null:
 		_score_label.text = GameData.text("modes.situation_of") % [mini(session.index + 1, session.count()), session.count()]
-	_score_label.size.x = get_viewport().get_visible_rect().size.x
-	_score_label.position.x = 0.0
+	_score_label.reset_size()
+	_score_label.position.x = (get_viewport().get_visible_rect().size.x - _score_label.size.x) * 0.5
 	var from := float(_banner.get_meta("from", -10.0))
 	_banner.visible = view_time >= from and view_time < _banner_until
 	if _banner.visible:
@@ -1108,7 +1158,7 @@ func _update_hud() -> void:
 		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
 			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
 		var call_available := c != null and not has_ball and c.team == me.team and manager.engine.guides_pass(me)
-		controls.show_buttons(has_ball, can_tackle, skill, call_available, me.has_gloves_on_ball)
+		controls.show_buttons(has_ball, can_tackle, skill, call_available, me.has_gloves_on_ball, manager.can_finish_pass(me), manager.can_slide(me))
 		controls.clear_sightlines(camera.unproject_position(ring.position), camera.unproject_position(ball_node.position))
 
 
@@ -1177,6 +1227,7 @@ func pad_action(key: int) -> void:
 		JOY_BUTTON_A: _on_pass_pressed()
 		JOY_BUTTON_X: manager.controller.request_shot()
 		JOY_BUTTON_B: manager.controller.request_tackle()
+		JOY_BUTTON_Y: manager.controller.request_slide()
 		JOY_BUTTON_START: _set_paused(true)
 
 
@@ -1187,6 +1238,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.physical_keycode:
 			KEY_SPACE: manager.controller.request_shot()
 			KEY_E: manager.controller.request_tackle()
+			KEY_G: manager.controller.request_slide()
 			KEY_F: _on_pass_pressed()
 			KEY_ESCAPE: _set_paused(not get_tree().paused)
 

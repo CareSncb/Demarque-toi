@@ -229,6 +229,11 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 		toe.z = float(style.reach) - wind * (1.15 if drive else 0.85) + finish * 0.26
 		toe.y = float(style.lift) + wind * 0.34 + finish * (0.58 if drive else 0.38)
 		toe.x += sign_x * (wind * 0.08 - finish * (0.48 if curl else 0.18))
+		if plan.get("first_time", false):
+			var height := float(plan.strike_height)
+			toe.y += height * (1.0 - 0.85 * finish) * (1.0 - 0.45 * wind)
+			toe.z += wind * 0.24 - height * 0.23
+			_turn("spine_02", Vector3.RIGHT, -height * 0.25, factor)
 		var recover := smoothstep(0.39, 0.91, phase)
 		toe = toe.lerp(Vector3(sign_x * 0.16, 0.04, 0.32), recover)
 		_turn("Head", Vector3.RIGHT, 0.17 * wind - 0.10 * finish, factor)
@@ -361,3 +366,21 @@ func dive(plan: Dictionary, clock: float, caught: bool, ball: Vector3) -> void:
 
 func signal_pass(weight: float, clock: float) -> void:
 	_reach_arm("l", Vector3(0.55 + 0.09 * sin(clock * 8.0), 1.91, 0.16), weight)
+
+
+func slide(plan: Dictionary, clock: float) -> void:
+	var t := clampf((clock - float(plan.start)) / float(plan.duration), 0.0, 1.0)
+	var drop := smoothstep(0.0, 0.22, t)
+	var fold := smoothstep(0.45, 0.8, t)
+	var rise := smoothstep(0.64, 1.0, t)
+	var weight := drop * (1.0 - rise)
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin = Vector3(0.04, 0.19 + fold * 0.25, -0.07)
+	hips.basis = Basis(Vector3.RIGHT, lerpf(-0.74, 0.62, fold)) * Basis(Vector3.BACK, -0.21) * sk.get_bone_global_rest(pelvis).basis
+	_place(pelvis, hips, weight)
+	_turn("Head", Vector3.RIGHT, 0.42 - fold * 0.6, weight)
+	_leg("r", Vector3(-0.11, 0.085, lerpf(0.91, 0.29, fold)), -0.16, weight, -0.45)
+	_leg("l", Vector3(0.26, 0.055, lerpf(0.38, -0.18, fold)), 0.48, weight)
+	_reach_arm("l", Vector3(0.40, 0.055, -0.39 + 0.45 * fold), weight)
+	_reach_arm("r", Vector3(-0.64, 0.71, 0.35), weight)

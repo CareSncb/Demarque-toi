@@ -20,3 +20,10 @@ Les gestes du lot 8 réutilisent les animations de football et les modèles Quat
 ## Accueil — kickoff.jpg
 
 Capture originale dans Godot 4.7.2 du terrain et des personnages du projet, en pleine frappe. Le personnage utilise la base Quaternius documentée ci-dessus. Aucun logo officiel ni photo externe.
+
+## Coach français — assets/audio/coach
+
+67 répliques du jeu synthétisées hors ligne avec Piper TTS 1.9.1 et le modèle fr_FR-siwis-medium de rhasspy/piper-voices. Texte issu de data/strings_fr.json. Durée et intonation ajustées, conversion Ogg Vorbis 24 kHz. Aucun moteur de synthèse ni poids du modèle inclus dans le jeu.
+
+- [Fiche du modèle SIWIS](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD)
+- [The SIWIS French Speech Synthesis Database, University of Edinburgh](https://datashare.is.ed.ac.uk/handle/10283/2353), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

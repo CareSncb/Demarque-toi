@@ -92,6 +92,21 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 			mate.run_kind = ""
 			mate.mark_id = -1
 		return
+	if engine.wide_attack(carrier.pos, team) and not carrier.is_keeper:
+		# The striker attacks the near post, the opposite winger the far post.
+		runner_id = -1
+		var far_role := "RIGHT" if carrier.pos.y < 0.0 else "LEFT"
+		for mate in mates:
+			if mate == carrier:
+				continue
+			mate.run_kind = ""
+			mate.mark_id = -1
+			mate.job = "support"
+			if mate.role == far_role or (carrier.role == far_role and mate.role == "FWD"):
+				mate.job = "run"
+				runner_id = mate.id
+				runner_until = state.clock + cfg.t("assign_interval")
+		return
 	var previous := state.player(runner_id)
 	if previous != null and previous.run_kind != "" and previous.run_pivot != carrier.id:
 		previous.run_kind = ""

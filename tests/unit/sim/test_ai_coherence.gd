@@ -538,3 +538,132 @@ func test_keeper_waits_then_clears_a_closed_press() -> void:
 	assert_true(s.ball.is_airborne() and not keeper.has_gloves_on_ball, "clear over the press")
 	assert_true(s.ball.vel.x > 0 and absf(s.ball.vel.y) > 1, "wide and forward")
 	assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "reproducible restart")
+
+
+func _cross_scene(mode: String) -> MatchManager:
+	var m := MatchManager.new()
+	m.setup(7, "FWD", Difficulty.load_default().sim_config(0), mode)
+	var s := m.state
+	s.restart = {}
+	s.clock = 3.0
+	for p in s.players:
+		p.think_timer = 3.0
+		p.vel = Vector2.ZERO
+		p.desired_speed = 0.0
+		if p.team == 1 and not p.is_keeper:
+			p.pos = Vector2(-4.0, p.id)
+	m._assign_timer = 2.0
+	var winger := s.player(2)
+	winger.pos = Vector2(13.0, -6.0)
+	var child := m.human()
+	child.pos = Vector2(13.0, 0.0)
+	s.ball.place(winger.pos)
+	s.carrier_id = winger.id
+	s.possession_team = winger.team
+	m.actions.pass_to(winger, child)
+	return m
+
+
+func test_cross_and_first_time_finish() -> void:
+	for mode: String in ["manual", "assisted"]:
+		var m := _cross_scene(mode)
+		assert_true(m.state.pending_pass.get("cross", false), "wide delivery")
+		assert_true(m.can_finish_pass(m.human()), "shot offered on the pass")
+		m.controller.request_shot()
+		m.step(m.cfg.t("fixed_dt"))
+		var copy := MatchSnapshot.restore(MatchSnapshot.capture(m))
+		for game: MatchManager in [m, copy]:
+			game.run_seconds(0.8)
+		assert_eq(m.state.events_of("first_time").size(), 1, "one strike")
+		assert_eq(m.state.events_of("pass_complete").size(), 1, "one assist")
+		assert_eq(m.state.events_of("shot").size(), 1, "shot counted once")
+		assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(copy), "same finish on replay")
+
+
+func test_no_automatic_child_shot_or_stale_request() -> void:
+	var m := _cross_scene("manual")
+	m.run_seconds(0.8)
+	assert_true(m.state.events_of("shot").is_empty(), "child can choose control")
+	m = _cross_scene("manual")
+	m.controller.request_shot()
+	m.step(m.cfg.t("fixed_dt"))
+	m._take_control(m.state.player(6), false)
+	assert_false(m.can_finish_pass(m.human()), "interception cancels shot")
+	m._take_control(m.human(), false)
+	m.step(m.cfg.t("fixed_dt"))
+	assert_true(m.state.events_of("shot").is_empty(), "no delayed shot")
+
+
+func test_box_runs_split_the_posts() -> void:
+	for team in 2:
+		var m := MatchManager.new()
+		m.setup(21)
+		var s := m.state
+		s.restart = {}
+		var wing := s.outfield(team)[1]
+		wing.pos = s.opp_goal(team) - Vector2(s.attack_sign(team) * 4.0, 6.0)
+		s.ball.place(wing.pos)
+		s.carrier_id = wing.id
+		s.possession_team = team
+		m.brains[team].assign()
+		var striker := s.outfield(team)[3]
+		var far := s.outfield(team)[2]
+		var near_spot: Vector2 = m.ai.target_for(striker, m.brains[team], striker.pos).point
+		var far_spot: Vector2 = m.ai.target_for(far, m.brains[team], far.pos).point
+		assert_true(near_spot.y < 0.0 and far_spot.y > 0.0, "near and far posts")
+
+
+func test_ai_first_time_only_on_an_open_cross() -> void:
+	var m := _cross_scene("")
+	var s := m.state
+	var target := m.human()
+	m.controller.active = false
+	s.ball.place(target.pos)
+	s.ball.height = 0.72
+	assert_false(m._first_time(target), "too high to hit with the boot")
+	s.ball.height = 0.24
+	s.keeper(1).pos = Vector2.ZERO
+	assert_true(m._first_time(target), "open goal and playable cross")
+	assert_true(s.pending_pass.is_empty() and s.pending_shot.get("first_time", false), "pass becomes a shot")
+
+
+func test_striker_stays_central_for_every_restart() -> void:
+	for mode: String in ["manual", "assisted"]:
+		var m := MatchManager.new()
+		m.setup(7, "FWD", Difficulty.load_default().sim_config(0), mode)
+		var p := m.human()
+		for team in [0, 1, 0]:
+			assert_eq(p.role, "FWD", "striker retained")
+			assert_true(absf(p.pos.y) < 0.01 and p.pos.x > -3.1, "starts centrally")
+			assert_true(p.id != m.state.restart.taker, "team-mate kicks off")
+			m._goal(team)
+			m.run_seconds(1.0)
+
+
+func test_sliding_tackle_commits_and_recovers() -> void:
+	var m := MatchManager.new()
+	m.setup(7, "DEF", Difficulty.load_default().sim_config(0), "manual")
+	var p := m.human()
+	var c := m.state.player(6)
+	m.state.restart = {}
+	m.state.clock = 3.0
+	p.pos = Vector2.ZERO
+	c.pos = Vector2(2.2, 0)
+	c.think_timer = 4.0
+	c.facing = Vector2.LEFT
+	m._assign_timer = 3.0
+	m.state.carrier_id = c.id
+	m.state.ball.place(Vector2(1.8, 0))
+	m.controller.request_slide()
+	var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	for game: MatchManager in [m, other]:
+		game.run_seconds(0.10)
+		assert_eq(game.human().action, "slide", "dive toward ball")
+		game.controller.set_move(Vector2.DOWN)
+		game.run_seconds(0.42)
+		assert_true(absf(game.human().pos.y) < 0.01, "cannot steer on ground")
+		assert_false(game.can_slide(game.human()), "no repeated slide")
+	assert_eq(m.state.events_of("tackle_won").size(), 1, "single contact")
+	assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "replay")
+	m.run_seconds(0.65)
+	assert_true(p.pos.y > 0.0, "can move after getting up")

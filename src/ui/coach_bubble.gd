@@ -1,7 +1,7 @@
 class_name CoachBubble
 extends PanelContainer
 ## The coach's message at the top of the match screen: a short prompt, a full
-## sentence, or a praise. It never blocks the game and never takes a touch.
+## sentence, or a praise. Corrections can wait for explicit acknowledgement.
 
 const KIND_COLORS := {
 	"prompt": Color("#ffffff"),
@@ -13,6 +13,8 @@ const LEVEL_EDGES := [Color("#2fbf71"), Color("#2fbf71"), Color("#ff9f1c"), Colo
 ## A message appears (the screen plays its chime and says it).
 signal shown(text: String, level: int, kind: String)
 
+var resume_button := Button.new()
+var waiting := false
 var _label: Label
 var _style: StyleBoxFlat
 var _until := 0.0
@@ -38,7 +40,15 @@ func _ready() -> void:
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.add_theme_color_override("font_color", Color("#1b2a3a"))
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_label)
+	var column := VBoxContainer.new()
+	add_child(column)
+	column.add_child(_label)
+	resume_button.text = GameData.text("resume") + ("  ·  A" if ScreenOrientation.handheld() else "")
+	resume_button.custom_minimum_size = Vector2(0, 46)
+	resume_button.add_theme_font_size_override("font_size", 19)
+	resume_button.hide()
+	column.add_child(resume_button)
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	modulate.a = 0.0
 
 
@@ -70,13 +80,30 @@ func current_text() -> String:
 	return _label.text if modulate.a > 0.01 else ""
 
 
+func lock_message(locked: bool) -> void:
+	waiting = locked
+	resume_button.visible = locked
+	mouse_filter = Control.MOUSE_FILTER_STOP if locked else Control.MOUSE_FILTER_IGNORE
+	modulate.a = 1.0 if locked else 0.0
+	if not locked:
+		_until = _clock
+	_process(0.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if waiting and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]:
+		get_viewport().set_input_as_handled()
+		resume_button.pressed.emit()
+
+
 func _process(delta: float) -> void:
-	_clock += delta
+	if not waiting:
+		_clock += delta
 	# Bottom centre, between the joystick and the buttons: the far touch line at
 	# the top of the screen (where the play often is) stays visible.
 	var screen := get_viewport_rect().size
-	var width := minf(screen.x * 0.4, 520.0)
+	var width := minf(screen.x * (0.65 if waiting else 0.4), 550.0)
 	custom_minimum_size.x = width
 	size = Vector2(width, 0)
 	position = Vector2((screen.x - size.x) * 0.5, screen.y - size.y - 12.0)
-	modulate.a = move_toward(modulate.a, 1.0 if _clock < _until else 0.0, delta * 5.0)
+	modulate.a = move_toward(modulate.a, 1.0 if waiting or _clock < _until else 0.0, delta * 5.0)

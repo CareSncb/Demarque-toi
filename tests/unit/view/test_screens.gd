@@ -14,6 +14,8 @@ func test_match_screen_builds_and_follows_the_simulation() -> void:
 	assert_eq(me.role, "FWD", "the child plays the chosen position")
 	screen.forced_stick = Vector2(0, -1)
 	for _i in 120:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 60.0)
 	assert_true(screen.manager.state.clock > 1.9, "the match runs while the screen is shown")
 	var avatar := screen.avatars[me.id]
@@ -41,6 +43,14 @@ func test_the_coach_draws_its_corrections_on_the_pitch() -> void:
 	var circle: Node3D = screen.marker.get_node("IdealCircle")
 	assert_true(Vector2(circle.global_position.x, circle.global_position.z).distance_to(ideal) < 0.01, "at the recommended place")
 	assert_eq(screen.bubble.current_text(), "Démarque-toi !", "the prompt is shown")
+	var frozen := screen.manager.state.clock
+	screen._process(0.5)
+	assert_true(tree.paused and screen.bubble.waiting and not screen.pad_playing(), "coach freezes match")
+	assert_eq(screen.manager.state.clock, frozen, "clock frozen")
+	screen.bubble.resume_button.pressed.emit()
+	assert_false(tree.paused or screen.bubble.waiting, "resume from correction")
+	screen.coach.message.emit("Bravo !", 0, "praise")
+	assert_false(tree.paused, "praise is non-blocking")
 	screen.coach.hint_changed.emit({})
 	for _i in 30:
 		screen.render(1.0 / 30.0)
@@ -75,6 +85,8 @@ func test_the_card_moment_can_be_replayed_while_the_match_waits() -> void:
 	var dt := screen.manager.cfg.t("fixed_dt")
 	screen.manager.controller.active = true
 	for _i in int(20.0 / dt):
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(dt)
 	var live := screen.manager
 	var clock := live.state.clock
@@ -88,6 +100,8 @@ func test_the_card_moment_can_be_replayed_while_the_match_waits() -> void:
 	assert_false(tree.paused, "the replay moves")
 	assert_false(screen.card.visible, "the card makes room for the replay")
 	for _i in 30:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(dt)
 	assert_true(screen.replay.manager.state.clock > float(screen.replay.t_from), "the replay advances")
 	screen._skip_button.pressed.emit()
@@ -96,6 +110,8 @@ func test_the_card_moment_can_be_replayed_while_the_match_waits() -> void:
 	assert_eq(screen.card.result_text(), "", "watching gives no result")
 	screen.card.replay_button("play").pressed.emit()
 	for _i in 30:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(dt)
 	screen._skip_button.pressed.emit()
 	assert_false(screen.card.result_text().is_empty(), "playing it again gives a result")
@@ -130,6 +146,8 @@ func test_boot_meets_the_ball_on_the_contact_frame() -> void:
 	screen.time_scale = 1.0
 	var checked := {}
 	for step in 3000:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 60.0)
 		for a in screen.avatars:
 			if a.gesture.is_empty() or a.gesture["variant"] == "":
@@ -154,6 +172,11 @@ func test_skill_button_leaves_shoot_and_pass_available() -> void:
 	controls.show_buttons(false, true)
 	var tackle := controls._buttons["tackle"] as Button
 	assert_true(tackle.visible and tackle.action_mode == BaseButton.ACTION_MODE_BUTTON_PRESS, "challenge on press")
+	controls.show_buttons(false, false, "", false, false, true)
+	var early := controls._buttons["shoot"] as Button
+	assert_true(early.visible and early.action_mode == BaseButton.ACTION_MODE_BUTTON_PRESS, "shoot before receiving")
+	controls.show_buttons(false, false)
+	assert_false(early.visible, "early shot disappears with the pass")
 	for skill: String in ["shield", "feint"]:
 		controls.show_buttons(true, false, skill)
 		controls._process(0.016)

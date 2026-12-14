@@ -119,6 +119,9 @@ var caught_at := -1.0
 ## Set by the AI when it wants to try a standing tackle this tick.
 var wants_tackle := false
 var challenge_until := -1.0
+var slide_started := -100.0
+var slide_dir := Vector2.ZERO
+var slide_contact := false
 ## A restart taker that must pass (goal kick, corner).
 var must_pass := false
 

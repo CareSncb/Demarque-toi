@@ -64,11 +64,13 @@ static func _environment(root: Node3D) -> void:
 	root.add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-39.0, -42.0, 0.0)
+	sun.rotation_degrees = Vector3(-36.0, -127.0, 0.0)
 	sun.light_color = Color("#ffe4b9")
 	sun.light_energy = 1.08
 	sun.shadow_enabled = GameData.quality()["sun_shadows"]
-	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_bias = 0.035
+	sun.shadow_normal_bias = 0.7
+	sun.directional_shadow_max_distance = 48.0
 	root.add_child(sun)
 
 

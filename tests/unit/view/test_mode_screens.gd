@@ -29,6 +29,8 @@ func _run(screen: MatchScreen, done: Callable, frames: int = 3000) -> bool:
 	for _i in frames:
 		if done.call():
 			return true
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 30.0)
 	return done.call()
 
@@ -120,12 +122,16 @@ func test_a_challenge_is_answered_by_touching_the_pitch() -> void:
 	assert_true(_run(screen, func() -> bool: return screen.panel.showing == "decide"), "the game freezes for the decision")
 	var clock := screen.manager.state.clock
 	for _i in 30:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 30.0)
 	assert_eq(screen.manager.state.clock, clock, "nothing moves while the child thinks")
 	assert_true(screen.session.decide_left < float(screen.progress.difficulty.level(0)["decision_seconds"]), "but the clock runs")
 	_answer_ideal(screen)
 	assert_eq(screen.session.phase, "outcome", "a touch answers")
 	for _i in 10:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 30.0)
 	assert_true(screen.marker.is_showing(), "the best place is shown")
 	assert_true(_run(screen, func() -> bool: return screen.panel.showing == "result"), "then the result")
@@ -222,6 +228,8 @@ func test_gamepad_actions_and_dead_zone() -> void:
 	assert_true(m.controller.take_shot(), "X shoots")
 	match_view.pad_action(JOY_BUTTON_B)
 	assert_true(m.controller.take_tackle(), "B tackles")
+	match_view.pad_action(JOY_BUTTON_Y)
+	assert_true(m.controller.take_slide(), "Y slides")
 	match_view.pad_action(JOY_BUTTON_START)
 	assert_true(tree.paused and not match_view.pad_playing(), "pause suspends match buttons")
 	match_view._set_paused(false)

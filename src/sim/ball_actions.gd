@@ -68,9 +68,16 @@ func clear_wide(p: SimPlayer, point: Vector2) -> void:
 func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided := false, clearance := false) -> void:
 	var dist := p.pos.distance_to(point)
 	var by_hand := not clearance and p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range")
+	var crossing := receiver_id >= 0 and not p.is_keeper and engine.is_cross(p.pos, point, p.team)
 	var lift := 0.0
+	if crossing and not guided:
+		speed = maxf(speed, cfg.t("cross_speed"))
 	var lane := engine.lane_safety(p.pos, point, p.team, speed)
-	if clearance:
+	if crossing:
+		# A driven cross should descend towards the boot as the receiver arrives.
+		var travel := state.ball.pos.distance_to(point) / speed
+		lift = minf(cfg.t("chip_lift"), cfg.t("cross_height") / maxf(0.1, travel) + 0.5 * cfg.t("gravity") * travel)
+	elif clearance:
 		lift = cfg.t("keeper_clear_lift")
 	elif not by_hand and not guided and dist > cfg.t("chip_distance") and lane < 0.4:
 		lift = cfg.t("chip_lift")
@@ -102,6 +109,9 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided 
 	_after_strike(p)
 	state.pending_pass = {"from": p.id, "team": p.team, "target_id": receiver_id,
 		"time": state.clock, "point": point}
+	if crossing:
+		state.pending_pass["cross"] = true
+		state.log_event("cross", p.team, p.id, {"to": receiver_id})
 	if requested:
 		state.pending_pass["requested"] = true
 	state.pending_shot = {}
@@ -111,17 +121,22 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided 
 
 
 ## Shoots at `aim` (a point on the goal line).
-func shoot(p: SimPlayer, aim: Vector2) -> bool:
+func shoot(p: SimPlayer, aim: Vector2, first_time := false) -> bool:
 	if not can_kick(p):
 		return false
-	var dir := (aim - p.pos).normalized().rotated(_strike_error(p, cfg.t("shot_error")))
+	var origin := state.ball.pos if first_time else p.pos
+	var dir := origin.direction_to(aim).rotated(_strike_error(p, cfg.t("shot_error")))
 	var speed := cfg.t("shot_speed") * lerpf(0.8, 1.1, p.skill)
 	var lift := state.rng.randf_range(0.0, cfg.t("shot_lift_max"))
+	if first_time:
+		lift *= 0.52
 	var curl := state.rng.randf_range(-0.25, 0.25)
 	p.facing = dir
 	state.ball.kick(dir, speed, lift, curl)
 	_after_strike(p)
 	state.pending_shot = {"from": p.id, "team": p.team, "time": state.clock}
+	if first_time:
+		state.pending_shot["first_time"] = true
 	state.pending_pass = {}
 	p.set_action("shot", state.clock)
 	state.log_event("shot", p.team, p.id, {"x": p.pos.x, "y": p.pos.y})

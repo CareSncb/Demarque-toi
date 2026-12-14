@@ -10,6 +10,7 @@ const CLIPS := {
 	"shot": {"state": "shot", "clip": ""},
 	"control": {"state": "control", "clip": ""},
 	"miscontrol": {"state": "control", "clip": ""},
+	"slide": {"state": "tackle", "clip": "tackle"},
 	"tackle": {"state": "tackle", "clip": ""},
 	"roll_out": {"state": "save", "clip": "tech_save_catch"},
 	"save": {"state": "save", "clip": "tech_save_catch"},

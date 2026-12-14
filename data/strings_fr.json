@@ -20,6 +20,7 @@
     "trap": "Bravo, vous avez fermé le passage sur la touche !"
   },
   "tackle": "TACLE",
+  "slide": "GLISSÉ",
   "pause": "Pause",
   "resume": "Reprendre",
   "quit": "Quitter le match",
@@ -29,7 +30,7 @@
     "manual_tip": "Tu diriges toujours ton joueur.",
     "assisted_tip": "Après une pause, le jeu t’aide.",
     "auto_tip": "Le niveau suit tes progrès.",
-    "gamepad": "A  Passe / Appel    X  Tir    B  Geste / Tacle    Start  Pause"
+    "gamepad": "A  Passe / Appel    X  Tir    B  Geste / Tacle    Y  Glissé    Start  Pause"
   },
   "home_team": "BRU",
   "away_team": "STA",

@@ -71,7 +71,9 @@ func _first_error(seed: int) -> Dictionary:
 	var coach: EducationalFeedback = made["coach"]
 	var recorder := ReplayRecorder.new()
 	var dt := m.cfg.t("fixed_dt")
-	for _i in int(120.0 / dt):
+	# Match the four-minute team simulations. Placement errors depend on
+	# possession and the child can spend the opening minutes on the ball.
+	for _i in int(240.0 / dt):
 		m.controller.active = true
 		m.controller.set_move(Vector2.ZERO)
 		recorder.before_step(m)

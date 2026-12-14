@@ -14,6 +14,7 @@ signal pitch_tapped(screen_position: Vector2)
 signal pass_pressed
 signal shoot_pressed
 signal tackle_pressed
+signal slide_pressed
 
 const JOYSTICK_ZONE := 0.42
 
@@ -26,19 +27,21 @@ var _hint_visible := true
 
 func _ready() -> void:
 	_hint_visible = not ScreenOrientation.handheld()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	size = get_viewport_rect().size
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	for kind: String in ["pass", "shoot", "tackle"]:
+	for kind: String in ["pass", "shoot", "tackle", "slide"]:
 		_buttons[kind] = _make_button(kind)
 	show_buttons(false, false)
 
 
 ## Shows PASSE/TIR when the child has the ball, TACLE when he can tackle.
-func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "", can_call := false, in_hands := false) -> void:
+func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "", can_call := false, in_hands := false, first_time := false, can_slide := false) -> void:
+	(_buttons["slide"] as Button).visible = can_slide and not has_ball
 	var pass_button := _buttons["pass"] as Button
 	pass_button.visible = has_ball or can_call
 	pass_button.text = GameData.text("call_ball" if can_call else "pass")
-	(_buttons["shoot"] as Button).visible = has_ball and not in_hands
+	(_buttons["shoot"] as Button).visible = (has_ball or first_time) and not in_hands
 	var action := _buttons["tackle"] as Button
 	action.visible = (can_tackle and not has_ball) or skill != ""
 	action.text = GameData.text(skill if skill != "" else "tackle")
@@ -47,6 +50,13 @@ func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "", can_call
 
 
 ## Current joystick vector (tests).
+func release_stick() -> void:
+	_stick_finger = -2
+	_stick_vector = Vector2.ZERO
+	stick_changed.emit(_stick_vector)
+	queue_redraw()
+
+
 func stick() -> Vector2:
 	return _stick_vector
 
@@ -58,7 +68,7 @@ func _make_button(kind: String) -> Button:
 	button.custom_minimum_size = Vector2(side, side)
 	button.size = Vector2(side, side)
 	button.focus_mode = Control.FOCUS_NONE
-	var colors := {"pass": Color("#2f7de1"), "shoot": Color("#e2453c"), "tackle": Color("#f2a330")}
+	var colors := {"pass": Color("#2f7de1"), "shoot": Color("#e2453c"), "tackle": Color("#f2a330"), "slide": Color("#087e93")}
 	for state: String in ["normal", "hover", "pressed"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = (colors[kind] as Color).darkened(0.25 if state == "pressed" else 0.0)
@@ -68,7 +78,7 @@ func _make_button(kind: String) -> Button:
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_font_size_override("font_size", 18 if ScreenOrientation.handheld() else 24)
 	button.add_theme_color_override("font_color", Color.WHITE)
-	if kind == "tackle":
+	if kind in ["tackle", "shoot", "slide"]:
 		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	button.pressed.connect(_on_button.bind(kind))
 	add_child(button)
@@ -83,6 +93,8 @@ func _on_button(kind: String) -> void:
 			shoot_pressed.emit()
 		"tackle":
 			tackle_pressed.emit()
+		"slide":
+			slide_pressed.emit()
 
 
 func _process(_delta: float) -> void:
@@ -111,6 +123,9 @@ func _layout_buttons() -> void:
 	(_buttons["pass"] as Button).position = Vector2(right - button - margin, bottom - button * 0.1)
 	var lift := button + margin if (_buttons["shoot"] as Button).visible else 0.0
 	(_buttons["tackle"] as Button).position = Vector2(right, bottom - lift)
+	var slide := _buttons["slide"] as Button
+	slide.position = Vector2(right - button - margin, bottom - button * 0.1)
+	slide.add_theme_font_size_override("font_size", 16 if ScreenOrientation.handheld() else 20)
 
 
 func _gui_input(event: InputEvent) -> void:

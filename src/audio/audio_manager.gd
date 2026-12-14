@@ -3,7 +3,7 @@ extends Node
 ## Every sound of the game, as the "Audio" autoload: the menu music, the pitch
 ## ambience during a match, the sounds of the match (ball, whistle, cheers,
 ## steps), the coach's chimes, rewards, a click for every button, and the
-## coach's short voice (the phone's own French text-to-speech).
+## coach's short voice (bundled French recordings with system fallback).
 ## Music, sounds and voice can each be turned off (user://settings.json).
 ## Screens find it with AudioManager.find(node); without it (tests) they stay silent.
 
@@ -28,6 +28,9 @@ var _next := 0
 var _music: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _voice_id := ""
+var _recordings := {}
+var _narrator: AudioStreamPlayer
+var _next_line := ""
 
 
 ## The game's AudioManager, or null (tests, tools).
@@ -39,12 +42,17 @@ static func find(from: Node) -> AudioManager:
 
 func _init() -> void:
 	tuning = GameData.read("audio.json")
-	speaker = _speak_with_system
+	speaker = _speak_coach
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
+	_recordings = GameData.read("coach_voice.json")
+	_narrator = AudioStreamPlayer.new()
+	_narrator.volume_db = -2.0
+	add_child(_narrator)
+	_narrator.finished.connect(_continue_voice)
 	for i in int(tuning["players"]):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = float(tuning["sfx_db"])
@@ -168,13 +176,38 @@ func say(text: String) -> void:
 
 ## Stops the voice (pause, end of match).
 func stop_voice() -> void:
+	_next_line = ""
+	if is_instance_valid(_narrator) and _narrator.is_inside_tree():
+		_narrator.stop()
 	if not _voice_id.is_empty():
 		DisplayServer.tts_stop()
 
 
 ## True when the phone has a French voice.
 func has_voice() -> bool:
-	return not _voice_id.is_empty()
+	return not _recordings.is_empty() or not _voice_id.is_empty()
+
+
+func _continue_voice() -> void:
+	if not _next_line.is_empty():
+		_speak_coach(_next_line)
+
+
+func _speak_coach(text: String) -> void:
+	stop_voice()
+	var key := text.strip_edges()
+	if not _recordings.has(key):
+		for line: String in _recordings:
+			if key.begins_with(line + " ") and _recordings.has(key.substr(line.length() + 1)):
+				_next_line = key.substr(line.length() + 1)
+				key = line
+				break
+	if _recordings.has(key):
+		_narrator.stream = load(_recordings[key])
+		_narrator.play()
+		return
+	# Custom exercise text may not have a recorded line.
+	_speak_with_system(text)
 
 
 func _speak_with_system(text: String) -> void:

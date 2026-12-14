@@ -155,6 +155,14 @@ func pass_speed_for(distance: float) -> float:
 	return clampf(cfg.t("pass_speed_base") + distance * cfg.t("pass_speed_per_m"), cfg.t("pass_speed_min"), cfg.t("pass_speed_max"))
 
 
+func wide_attack(point: Vector2, team: int) -> bool:
+	return absf(point.y) >= cfg.t("cross_width") and absf(state.opp_goal(team).x - point.x) <= cfg.t("cross_depth")
+
+
+func is_cross(origin: Vector2, target: Vector2, team: int) -> bool:
+	return wide_attack(origin, team) and absf(target.y) <= cfg.goal_width and target.distance_to(state.opp_goal(team)) <= cfg.t("finish_range") and absf(origin.y - target.y) >= cfg.goal_width
+
+
 ## Quality 0..1 of a shot from `point` by `team`: goal angle, distance,
 ## defenders in the way and how much of the goal the keeper leaves.
 ## Returns {quality, aim}.

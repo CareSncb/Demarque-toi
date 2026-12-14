@@ -81,6 +81,12 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 				from = c.pos
 			if c != null and c.has_gloves_on_ball and c.team == p.team:
 				return {"point": _build_up(p, c), "sprint": true}
+			if c != null and c.team == p.team and engine.wide_attack(c.pos, p.team) and p.role != "DEF":
+				var goal := state.opp_goal(p.team)
+				var near := p.role == "FWD" or c.role == "FWD"
+				var depth := cfg.t("box_run_depth") * 0.75 if near else cfg.area_depth
+				var lane := signf(c.pos.y) * cfg.t("box_run_width") if near else 0.0
+				return {"point": goal + Vector2(-state.attack_sign(p.team) * depth, lane), "sprint": true}
 			if c != null and not p.traits.is_empty() and c.assisted_by == p.id and state.clock - c.received_at < float(cfg.tuning.team_play.plays.wall.window):
 				var give_go := p.pos + Vector2(state.attack_sign(p.team) * float(cfg.tuning.team_play.plays.wall.forward), 0.0)
 				return {"point": engine.clamp_to_pitch(give_go, 0.8), "sprint": true}
@@ -99,7 +105,7 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			# A wide ball invites the designated runner across the far post.
 			var ball := state.ball.pos
 			var goal := state.opp_goal(p.team)
-			if absf(ball.x - goal.x) < cfg.area_depth + 2.0 and absf(ball.y) > cfg.goal_width:
+			if engine.wide_attack(ball, p.team):
 				var far := goal - Vector2(state.attack_sign(p.team) * cfg.t("box_run_depth"), signf(ball.y) * cfg.t("box_run_width"))
 				return {"point": far, "sprint": true}
 			var run := engine.run_point(p, state.ball.pos)
@@ -409,6 +415,8 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			elif p.assisted_by >= 0 and state.clock - p.received_at < float(plays.third.window) and (mate.pos.x - p.pos.x) * state.attack_sign(team) >= float(plays.third.forward):
 				bonus = float(plays.third.bonus)
 			value += success * bonus * float(p.traits.risk)
+		if not mate.is_keeper and engine.is_cross(p.pos, lead, team):
+			value += cfg.t("cross_bonus") * success
 		if mate.is_keeper:
 			value -= 0.15
 		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})

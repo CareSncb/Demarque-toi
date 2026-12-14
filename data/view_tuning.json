@@ -2,7 +2,7 @@
   "quality": "medium",
   "quality_levels": {
     "low": {"body_faces": 1650, "msaa": 0, "sun_shadows": false, "outline": false},
-    "medium": {"body_faces": 3300, "msaa": 1, "sun_shadows": false, "outline": false},
+    "medium": {"body_faces": 3300, "msaa": 1, "sun_shadows": true, "outline": false},
     "high": {"body_faces": 3300, "msaa": 2, "glow": 0.22, "sun_shadows": true, "outline": true}
   },
   "summary_delay": 2.5,

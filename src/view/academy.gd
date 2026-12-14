@@ -30,27 +30,61 @@ func _tree(x: float, z: float, s: float) -> void:
 	var base := Vector3(x, 0, z)
 	_piece(base + Vector3.UP * 1.4 * s, Vector3(0.38, 2.8, 0.38) * s, "79503b")
 	var orientation := -1.0 if _rng.randf() > 0.5 else 1.0
-	for j in 3:
-		var tint: String = ["196455", "298559", "74a846"][j]
+	for j in 7:
+		var tint: String = ["1f4438", "33583d", "57783e", "41683a", "628548", "385839", "72934c"][j]
 		var at := Vector3(orientation * float(j - 1) * 0.81, 2.7 + j * _rng.randf_range(0.52, 0.8), j * -0.22)
-		_piece(base + at * s, Vector3(3.2, 3.4, 3.0) * s, tint, true)
+		if j > 2:
+			at = Vector3(_rng.randf_range(-1.6, 1.6), _rng.randf_range(3.1, 4.6), _rng.randf_range(-1.2, 1.2))
+		_piece(base + at * s, Vector3(2.45, 2.8, 2.5) * s, tint, true, _rng.randf_range(-0.55, 0.55))
 	_piece(base + Vector3(0.8, 0.02, 0.45), Vector3(4.5, 0.04, 2.1) * s, "345f49", true)
 
 
-func _parent(x: float, z: float, i: int) -> void:
-	var base := Vector3(x, 0, z)
+func _parent(x: float, z: float, i: int, floor_y: float) -> void:
+	var base := Vector3(x, floor_y, z)
 	var shirt: String = ["ed7149", "2c526b", "ffbc45", "fff0cf", "388999"][i % 5]
 	var skin: String = ["9e6044", "e1a071", "f9c298"][i % 3]
 	var h := _rng.randf_range(0.92, 1.07)
 	for side: float in [-1.0, 1.0]:
-		_piece(base + Vector3(side * 0.079, 1.62 * h, 0.205), Vector3(0.036, 0.047, 0.028), "2e303d")
+		_piece(base + Vector3(side * 0.079, 1.62 * h, 0.16), Vector3(0.036, 0.047, 0.028), "2e303d")
 	for side: float in [-1.0, 1.0]:
 		_piece(base + Vector3(side * 0.11, 0.38, 0), Vector3(0.16, 0.76, 0.22), "28405a")
 		var wave := side > 0 and i % 3 == 0
 		_piece(base + Vector3(side * 0.31, (1.45 if wave else 1.0) * h, 0), Vector3(0.115, 0.57, 0.14), skin, false, -0.5 if wave else side * 0.17)
 	_piece(base + Vector3.UP * 1.06 * h, Vector3(0.51, 0.76, 0.33), shirt)
-	_piece(base + Vector3.UP * 1.62 * h, Vector3(0.41, 0.47, 0.42), skin, true)
-	_piece(base + Vector3(0, 1.78 * h, -0.025), Vector3(0.46, 0.24, 0.46), "44333a" if i % 2 else "874b2c", true)
+	_piece(base + Vector3.UP * 1.62 * h, Vector3(0.33, 0.38, 0.35), skin, true)
+	_piece(base + Vector3(0, 1.78 * h, -0.025), Vector3(0.36, 0.19, 0.39), "44333a" if i % 2 else "874b2c", true)
+
+
+func _stand(x: float, z: float) -> void:
+	# Two raked terraces separated by steps. All parts share the stadium mesh.
+	for row in 3:
+		var y := 0.16 + row * 0.46
+		var depth := z - row * 0.94
+		_piece(Vector3(x, y * 0.5, depth), Vector3(12, y, 0.96), "88929a")
+		for i in 14:
+			var seat := x + (i - 6.5) * 0.77 + (0.36 if i >= 7 else -0.36)
+			_piece(Vector3(seat, y + 0.49, depth - 0.31), Vector3(0.65, 0.68, 0.15), "164961")
+			if _rng.randf() > 0.12:
+				_parent(seat + _rng.randf_range(-0.06, 0.06), depth, _rng.randi_range(0, 100), y)
+		_piece(Vector3(x, y + 0.11, depth - 0.22), Vector3(0.75, 0.22, 0.46), "d9c697")
+	for i in 5:
+		var post := x + (i - 2) * 2.96
+		_piece(Vector3(post, 1.94, z - 2.39), Vector3(0.12, 3.88, 0.12), "294659")
+		_piece(Vector3(post, 3.61, z - 0.96), Vector3(0.095, 0.15, 3.82), "aab4bb")
+		_piece(Vector3(post, 0.62, z + 0.48), Vector3(0.054, 1.24, 0.054), "b7ced2")
+	_piece(Vector3(x, 1.22, z + 0.48), Vector3(12, 0.055, 0.055), "d4d8da")
+	_piece(Vector3(x, 3.8, z - 0.95), Vector3(12.1, 0.21, 3.9), "23465a")
+	_piece(Vector3(x, 3.75, z + 1.02), Vector3(12.1, 0.075, 0.06), "ffbf49")
+	for i in 30:
+		_piece(Vector3(x + (i - 14.5) * 0.4, 3.92, z - 0.95), Vector3(0.05, 0.05, 3.9), "487284")
+
+
+func _floodlights(x: float, z: float) -> void:
+	_piece(Vector3(x, 4.1, z), Vector3(0.17, 8.2, 0.17), "536474")
+	_piece(Vector3(x, 8.2, z), Vector3(2.45, 1.07, 0.21), "26394d")
+	for i in 6:
+		for j in 2:
+			_piece(Vector3(x + (i - 2.5) * 0.39, 8.0 + j * 0.42, z + 0.13), Vector3(0.33, 0.33, 0.08), "fff7d9")
 
 
 func _dugout(x: float, z: float, color: String) -> void:
@@ -86,9 +120,9 @@ func build(cfg: SimConfig) -> MeshInstance3D:
 		_piece(Vector3(side * x, h * 0.5, 0), Vector3(0.12, h, z * 2.0), "245565")
 		_piece(Vector3(side * x, h, 0), Vector3(0.16, 0.06, z * 2.0), "ffe7a4")
 		_dugout(side * 5.2, -z - 1.5, "21a5b1" if side < 0 else "f07048")
-		for i in 9:
-			_parent(side * (8.9 + i * 0.91), -z - _rng.randf_range(0.5, 1.7), i + int(side + 1))
-		for i in 5:
+		_stand(side * 14.1, -z - 1.5)
+		_floodlights(side * 20.7, -z - 1.1)
+		for i in 2:
 			var px := side * (2.0 + i * 4.0)
 			_piece(Vector3(px, 1.36, -z - 2.9), Vector3(0.055, 2.72, 0.055), "466270")
 			_piece(Vector3(px + 0.38, 2.43, -z - 2.9), Vector3(0.75, 0.46, 0.06), "ffb93d" if i % 2 == 0 else "e86543", false, -0.1)
@@ -122,5 +156,5 @@ func build(cfg: SimConfig) -> MeshInstance3D:
 	node.name = "Academy"
 	node.mesh = mesh
 	node.material_override = mat
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return node
