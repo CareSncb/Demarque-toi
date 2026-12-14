@@ -9,7 +9,7 @@ signal role_selected(role: String)
 ## Spot of each role on the mini pitch: x across (0..1), y from our goal (0..1).
 const SPOTS := {
 	"GK": Vector2(0.5, 0.06),
-	"DEF": Vector2(0.5, 0.3),
+	"DEF": Vector2(0.5, 0.39),
 	"LEFT": Vector2(0.18, 0.55),
 	"RIGHT": Vector2(0.82, 0.55),
 	"FWD": Vector2(0.5, 0.8),
@@ -19,7 +19,7 @@ var selected := "LEFT"
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(260, 270)
+	custom_minimum_size = Vector2(260, 192)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 

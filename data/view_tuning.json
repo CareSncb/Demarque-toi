@@ -20,6 +20,8 @@
   "ring_radius": 0.55,
   "player_scale": 0.82,
 
+  "pad_cursor_speed": 490.0,
+  "pad_scroll_interval": 0.10,
   "joystick_radius": 70.0,
   "joystick_dead_zone": 0.15,
   "tap_pick_pixels": 70.0,

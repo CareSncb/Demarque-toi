@@ -25,6 +25,7 @@ var _hint_visible := true
 
 
 func _ready() -> void:
+	_hint_visible = not ScreenOrientation.handheld()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	for kind: String in ["pass", "shoot", "tackle"]:

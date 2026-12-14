@@ -31,6 +31,9 @@ var _child_role := "LEFT"
 
 func _ready() -> void:
 	_args = _user_args()
+	var pad := preload("res://src/view/pad_navigation.gd").new()
+	add_child(pad)
+	pad.screen = func() -> Node: return _screen
 	var profile := SaveSystem.new().load_profile()
 	_child_name = String(profile.get("first_name", ""))
 	_child_role = String(profile.get("role", "LEFT"))
@@ -284,6 +287,7 @@ func _play_until_coach(match_screen: MatchScreen, wanted: String, after: float) 
 				if kind == wanted: seen["hit"] = true)
 	if _args.has("still"):
 		match_screen.manager.controller.active = true
+		match_screen.manager.controller.assist_idle = false
 	var dt := match_screen.manager.cfg.t("fixed_dt")
 	var hit_at := -1.0
 	for i in int(600.0 / dt):

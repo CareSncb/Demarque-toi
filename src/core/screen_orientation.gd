@@ -8,8 +8,15 @@ const LANDSCAPE_SIZE := Vector2i(844, 390)
 const DESKTOP_SCALE := 1.5
 
 
-## Portrait for menus.
+static func handheld() -> bool:
+	return OS.has_feature("android") or "--odin=1" in OS.get_cmdline_user_args()
+
+
+## Portrait for iPhone, landscape on the Odin.
 static func portrait(tree: SceneTree) -> void:
+	if handheld():
+		landscape(tree)
+		return
 	_apply(tree, PORTRAIT_SIZE, DisplayServer.SCREEN_PORTRAIT)
 
 
@@ -19,6 +26,8 @@ static func landscape(tree: SceneTree) -> void:
 
 
 static func _apply(tree: SceneTree, design: Vector2i, orientation: DisplayServer.ScreenOrientation) -> void:
+	if handheld():
+		design = Vector2i(848, 477)
 	tree.root.content_scale_size = design
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(orientation)

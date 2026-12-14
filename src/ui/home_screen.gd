@@ -26,7 +26,10 @@ var name_edit: LineEdit
 var picker: PositionPicker
 var role_title: Label
 var role_job: Label
-var level_label: Label
+var level_label: Button
+var choices: Dictionary = {}
+var _main: Control
+var _choices_scroll: ScrollContainer
 var play_button: Button
 var progress_button: Button
 var championship_button: Button
@@ -54,12 +57,13 @@ func _ready() -> void:
 	background.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 	var scroll := ScrollContainer.new()
+	_main = scroll
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 6)
+	column.add_theme_constant_override("separation", 5)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side: String in ["left", "right"]:
@@ -67,32 +71,55 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_top", 12)
 	margin.add_theme_constant_override("margin_bottom", 16)
 	scroll.add_child(margin)
-	margin.add_child(column)
+	var wide := ScreenOrientation.handheld()
+	var left := column
+	if wide:
+		var split := HBoxContainer.new()
+		split.add_theme_constant_override("separation", 26)
+		margin.add_child(split)
+		left = VBoxContainer.new()
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(left)
+		split.add_child(column)
+	else:
+		margin.add_child(column)
 
 	var title := _label(GameData.text("title"), 44, Color("#ffd23f"))
 	title.add_theme_font_override("font", load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf"))
-	column.add_child(title)
-	column.add_child(_label(GameData.text("subtitle"), 17, Color.WHITE))
+	left.add_child(title)
+	if not wide:
+		left.add_child(_label(GameData.text("subtitle"), 17, Color.WHITE))
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = GameData.text("name_placeholder")
 	name_edit.max_length = 16
 	name_edit.custom_minimum_size = Vector2(0, 48)
 	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_edit.add_theme_font_size_override("font_size", 23)
-	column.add_child(name_edit)
-	column.add_child(_label(GameData.text("position_label"), 19, Color.WHITE))
+	left.add_child(name_edit)
+	left.add_child(_label(GameData.text("position_label"), 19, Color.WHITE))
 	picker = PositionPicker.new()
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_child(picker)
-	picker.custom_minimum_size = Vector2(260, 212)
+	left.add_child(picker)
+	picker.custom_minimum_size = Vector2(260, 204 if wide else 192)
 	role_title = _label("", 22, Color("#ffd23f"))
-	column.add_child(role_title)
+	left.add_child(role_title)
 	role_job = _label("", 15, Color.WHITE)
 	role_job.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	role_job.custom_minimum_size = Vector2(0, 58)
-	column.add_child(role_job)
-	level_label = _label("", 17, Color("#bfe8c8"))
-	column.add_child(level_label)
+	role_job.custom_minimum_size = Vector2(0, 44)
+	left.add_child(role_job)
+	for pair: Array in [["level", "control"], ["home", "away"]]:
+		var options := HBoxContainer.new()
+		options.add_theme_constant_override("separation", 8)
+		column.add_child(options)
+		for key: String in pair:
+			var choice := _button("", Color("#103e31"), Color("#fff9d9"), 48, 15)
+			choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			choice.clip_text = true
+			choice.add_theme_constant_override("line_spacing", 0)
+			choice.pressed.connect(open_list.bind(key))
+			choices[key] = choice
+			options.add_child(choice)
+	level_label = choices["level"]
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	column.add_child(top)
@@ -198,7 +225,75 @@ func _show_role(role: String) -> void:
 func _show_level() -> void:
 	var progress := ProgressionManager.new(save)
 	var id := String(progress.difficulty.level(progress.level_index())["id"])
-	level_label.text = GameData.text("modes.level_label") % GameData.text("modes.levels.%s" % id)
+	var league := Championship.new()
+	league.choose_clubs(progress.profile)
+	var control := String(progress.profile.get("control", "assisted"))
+	var header := GameData.text("setup.level") if progress.profile.has("fixed_level") else GameData.text("setup.level") + " · " + GameData.text("setup.auto")
+	level_label.text = header + "  ›\n" + GameData.text("modes.levels.%s" % id)
+	choices["control"].text = GameData.text("setup.control") + "  ›\n" + GameData.text("setup." + control)
+	choices["home"].text = GameData.text("setup.home") + "  ›\n" + _club_label(league.selected_club)
+	choices["away"].text = GameData.text("setup.away") + "  ›\n" + _club_label(league.friendly_club)
+
+
+func _club_label(code: String) -> String:
+	return String(Championship.club(code)["label"])
+
+
+func _pick(key: String, value: String) -> void:
+	_remember()
+	var profile := save.load_profile()
+	match key:
+		"level":
+			if value == "auto":
+				profile.erase("fixed_level")
+			else:
+				profile["fixed_level"] = int(value)
+		"control":
+			profile["control"] = value
+		"home", "away":
+			var league := Championship.new()
+			league.choose_clubs(profile)
+			if key == "home":
+				profile["club"] = value
+				profile["rival"] = league.selected_club if value == league.friendly_club else league.friendly_club
+			elif value != league.selected_club:
+				profile["rival"] = value
+	save.save_profile(profile)
+	_show_level()
+	_close_list()
+
+
+func _close_list() -> void:
+	list_layer.hide()
+	_main.show()
+
+
+func _choice(key: String, value: String, title: String, chosen: bool) -> void:
+	var button := _button(("•  " if chosen else "") + title, Color("#ffd23f") if chosen else Color("#2364ad"), Color("#192c36") if chosen else Color.WHITE, 54, 18)
+	button.pressed.connect(_pick.bind(key, value))
+	_list_box.add_child(button)
+	list_buttons.append(button)
+
+
+func _options(key: String) -> void:
+	list_title.text = GameData.text("setup." + key)
+	var profile := save.load_profile()
+	if key == "level":
+		_choice(key, "auto", GameData.text("setup.auto") + "\n" + GameData.text("setup.auto_tip"), not profile.has("fixed_level"))
+		var levels := Difficulty.load_default()
+		for i in levels.count():
+			_choice(key, str(i), GameData.text("modes.levels." + str(levels.level(i)["id"])), i == int(profile.get("fixed_level", -1)))
+	elif key == "control":
+		for item: String in ["manual", "assisted"]:
+			_choice(key, item, GameData.text("setup." + item) + "\n" + GameData.text("setup." + item + "_tip"), item == profile.get("control", "assisted"))
+	else:
+		var league := Championship.new()
+		league.choose_clubs(profile)
+		var selected := league.selected_club if key == "home" else league.friendly_club
+		for club: Dictionary in Championship.clubs():
+			if key == "away" and club["short"] == league.selected_club:
+				continue
+			_choice(key, club["short"], club["name"], selected == club["short"])
 
 
 ## Keeps the name and the position, without losing the rest of the profile.
@@ -235,6 +330,7 @@ func _build_list_layer() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_choices_scroll = scroll
 	list_layer.add_child(scroll)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -246,14 +342,25 @@ func _build_list_layer() -> void:
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 12)
-	margin.add_child(column)
+	var wide := ScreenOrientation.handheld()
+	var left := column
+	if wide:
+		var split := HBoxContainer.new()
+		split.add_theme_constant_override("separation", 26)
+		margin.add_child(split)
+		left = VBoxContainer.new()
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(left)
+		split.add_child(column)
+	else:
+		margin.add_child(column)
 	list_title = _label("", 30, Color("#ffd23f"))
 	column.add_child(list_title)
 	_list_box = VBoxContainer.new()
 	_list_box.add_theme_constant_override("separation", 10)
 	column.add_child(_list_box)
 	var back := _button(GameData.text("modes.back"), Color("#ffffff"), Color("#14431f"), 56, 22)
-	back.pressed.connect(func() -> void: list_layer.visible = false)
+	back.pressed.connect(_close_list)
 	column.add_child(back)
 
 
@@ -265,6 +372,8 @@ func open_list(mode: String) -> void:
 	list_buttons.clear()
 	var role := picker.selected
 	match mode:
+		"level", "control", "home", "away":
+			_options(mode)
 		"learn":
 			list_title.text = GameData.text("modes.choose_lesson")
 			var progress := ProgressionManager.new(save)
@@ -302,7 +411,9 @@ func open_list(mode: String) -> void:
 				var text := "%s\n%s" % [GameData.text("modes.moment_on") % [_short_date(String(moment.get("date", ""))), when],
 					GameData.text("coach.issues.%s.short" % record["code"])]
 				_add_row(text, Color("#f08a24"), true, "moment", str(i))
+	_main.hide()
 	list_layer.visible = true
+	_choices_scroll.scroll_vertical = 0
 
 
 func _add_row(text: String, fill: Color, enabled: bool, mode: String, option: String) -> void:
@@ -310,7 +421,7 @@ func _add_row(text: String, fill: Color, enabled: bool, mode: String, option: St
 	button.disabled = not enabled
 	button.pressed.connect(func() -> void:
 		var child_name := _remember()
-		list_layer.visible = false
+		_close_list()
 		mode_requested.emit(child_name, picker.selected, mode, option))
 	_list_box.add_child(button)
 	list_buttons.append(button)

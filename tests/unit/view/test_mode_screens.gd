@@ -180,3 +180,70 @@ func test_match_mistakes_are_kept_and_can_be_watched_again() -> void:
 	screen.card.understood_button().pressed.emit()
 	assert_eq(left.size(), 1, "J'ai compris goes back home")
 	screen.free()
+
+
+func test_starting_options_persist_and_do_not_erase_progress() -> void:
+	var home := HomeScreen.new()
+	home.save.path = PROFILE
+	home.save.save_profile({"level": 2, "exercises": 6})
+	tree.root.add_child(home)
+	home.level_label.pressed.emit()
+	assert_eq(home.list_buttons.size(), 6, "automatic and five fixed levels")
+	home.list_buttons[5].pressed.emit()
+	var prog := ProgressionManager.new(home.save)
+	for i in 6:
+		prog.record(0)
+	prog.save_now()
+	assert_eq(ProgressionManager.new(home.save).level_index(), 4, "manual selection stays fixed")
+	home._pick("control", "manual")
+	home._pick("home", "STA")
+	home.open_list("away")
+	assert_eq(home.list_buttons.size(), 17, "never play against yourself")
+	home._pick("away", "AND")
+	var m := _screen("FWD", "match", "", 4)
+	assert_true(m.manager.controller.manual, "manual from the kickoff")
+	assert_eq(m.level_index, 4, "selected level applied")
+	assert_eq([m._home_short, m._away_short], ["STA", "AND"], "selected clubs")
+	m.free()
+	home._pick("level", "auto")
+	assert_eq(ProgressionManager.new(home.save).level_index(), 2, "adaptive progress survives")
+	home.free()
+
+
+func test_gamepad_actions_and_dead_zone() -> void:
+	assert_eq(MatchScreen.filter_pad(Vector2(0.03, 0.02)), Vector2.ZERO, "ignore small stick drift")
+	assert_near(MatchScreen.filter_pad(Vector2.ONE).length(), 1.0, 0.001, "diagonal capped")
+	var match_view := _screen("LEFT", "match", "", 17)
+	var m := match_view.manager
+	m.state.carrier_id = m.human_id
+	match_view.pad_action(JOY_BUTTON_A)
+	assert_true(m.controller.take_pass() is Vector2, "A requests a pass")
+	match_view.pad_action(JOY_BUTTON_X)
+	assert_true(m.controller.take_shot(), "X shoots")
+	match_view.pad_action(JOY_BUTTON_B)
+	assert_true(m.controller.take_tackle(), "B tackles")
+	match_view.pad_action(JOY_BUTTON_START)
+	assert_true(tree.paused and not match_view.pad_playing(), "pause suspends match buttons")
+	match_view._set_paused(false)
+	match_view.free()
+
+
+func test_controller_can_confirm_a_menu_button() -> void:
+	var target := Button.new()
+	target.size = Vector2(90, 60)
+	target.position = Vector2(12, 12)
+	tree.root.add_child(target)
+	var hits := []
+	target.pressed.connect(func() -> void: hits.append(true))
+	var pointer := preload("res://src/view/pad_navigation.gd").new()
+	pointer.screen = func() -> Node: return target
+	tree.root.add_child(pointer)
+	pointer._dot.position = Vector2(40, 35)
+	for pressed: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_A
+		event.pressed = pressed
+		tree.root.push_input(event, true)
+	assert_eq(hits.size(), 1, "one press confirms one visible menu choice")
+	pointer.free()
+	target.free()

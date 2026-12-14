@@ -67,6 +67,7 @@ var save := SaveSystem.new()
 ## Where the important mistakes of the match are kept for later.
 var moments := MomentStore.new()
 var level_index := 0
+var _home_short := ""
 ## Speed of the whole game (the level slows it down for beginners; tests set 1).
 var time_scale := 1.0
 var _waiting := ""
@@ -138,6 +139,10 @@ func _ready() -> void:
 			coach = EducationalFeedback.new(manager)
 	trophies.load_now()
 	championship.load_now()
+	championship.choose_clubs(progress.profile)
+	_home_short = String(_moment.get("club", championship.selected_club))
+	_away_short = String(_moment.get("opponent", championship.friendly_club))
+	var input_mode := String(progress.profile.get("control", "assisted"))
 	if mode == "league":
 		var s := championship.season(option)
 		opponent_id = championship.opponent(s) if not s.is_empty() else ""
@@ -145,12 +150,16 @@ func _ready() -> void:
 			mode = "match"
 		else:
 			_away_short = String(championship.team(option, opponent_id)["short"])
-			manager.setup(championship.match_seed(s), role, championship.sim_config_for(option, championship.child_id(), opponent_id))
+			_home_short = championship.home_code(option)
+			var league_cfg := championship.sim_config_for(option, championship.child_id(), opponent_id)
+			if progress.profile.has("fixed_level"):
+				league_cfg = levels.sim_config(level_index, league_cfg)
+			manager.setup(championship.match_seed(s), role, league_cfg, input_mode)
 			coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
 			statistics = MatchStatistics.new()
 			_start_other_matches(championship.other_jobs(s))
 	if mode == "match":
-		manager.setup(seed, role, levels.sim_config(level_index))
+		manager.setup(seed, role, levels.sim_config(level_index), input_mode)
 		coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
 		statistics = MatchStatistics.new()
 	coach.texts = func(key: String) -> String: return GameData.text(key)
@@ -187,6 +196,8 @@ func _ready() -> void:
 ## The two teams; in a championship match, team 1 wears the opponent's kit.
 func _teams() -> Array[TeamData]:
 	var teams := GameData.teams()
+	teams[0].names = {"fr": Championship.club(_home_short)["name"]}
+	teams[1].names = {"fr": Championship.club(_away_short)["name"]}
 	if opponent_id.is_empty():
 		return teams
 	var raw: Dictionary = (GameData.read("teams.json")["teams"][1] as Dictionary).duplicate(true)
@@ -280,6 +291,15 @@ func _build_hud() -> void:
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.visible = false
 	layer.add_child(_banner)
+	if ScreenOrientation.handheld():
+		var hint := Label.new()
+		hint.text = GameData.text("setup.gamepad")
+		hint.add_theme_font_size_override("font_size", 14)
+		hint.add_theme_color_override("font_outline_color", Color.BLACK)
+		hint.add_theme_constant_override("outline_size", 5)
+		hint.position = Vector2(78, 42)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(hint)
 	var pause := Button.new()
 	pause.text = "II"
 	pause.custom_minimum_size = Vector2(56, 56)
@@ -682,6 +702,7 @@ func record_match() -> Dictionary:
 		var level_id := String(progress.difficulty.level(level_index)["id"])
 		_entry = MatchHistory.entry_for(statistics.summary(coach), manager.state, manager.human().team, role, level_id, first_name)
 		_entry["opponent"] = _away_name()
+		_entry["club"] = _home_short
 		if mode == "league":
 			_entry["cup"] = option
 		# Only a match the child really played himself (not watched on autopilot).
@@ -770,7 +791,11 @@ func _save_moments() -> void:
 	if mode != "match" or _moments_saved:
 		return
 	_moments_saved = true
-	moments.add(MomentStore.from_records(coach.records, coach.texts, first_name, role))
+	var clips := MomentStore.from_records(coach.records, coach.texts, first_name, role)
+	for clip: Dictionary in clips:
+		clip["club"] = _home_short
+		clip["opponent"] = _away_short
+	moments.add(clips)
 
 
 # --- Frame update -----------------------------------------------------------
@@ -920,7 +945,7 @@ func _update_hud() -> void:
 	var state := manager.state
 	var minutes := int(state.clock) / 60
 	var seconds := int(state.clock) % 60
-	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [GameData.text("home_team"), state.score[0], state.score[1],
+	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [_home_short, state.score[0], state.score[1],
 		_away_name(), minutes, seconds]
 	if session != null:
 		_score_label.text = GameData.text("modes.situation_of") % [mini(session.index + 1, session.count()), session.count()]
@@ -954,6 +979,8 @@ func _read_keyboard() -> void:
 	var stick: Vector2 = forced_stick
 	if stick == Vector2.ZERO and controls != null:
 		stick = controls.stick()
+	if stick == Vector2.ZERO:
+		stick = pad_direction()
 	var screen_move: Vector2 = stick if stick.length() > 0.0 else move.limit_length(1.0)
 	if screen_move.length() > 0.0 or manager.controller.active:
 		manager.controller.set_move(camera.screen_to_field_direction(screen_move))
@@ -974,6 +1001,36 @@ func _steer_like_the_team() -> void:
 				best = float(o["value"])
 				target = manager.state.player(int(o["to"])).pos
 		manager.controller.request_pass(target)
+
+
+static func pad_direction() -> Vector2:
+	for device in Input.get_connected_joypads():
+		var raw := Vector2(Input.get_joy_axis(device, JOY_AXIS_LEFT_X), Input.get_joy_axis(device, JOY_AXIS_LEFT_Y))
+		var direction := filter_pad(raw)
+		if not direction.is_zero_approx():
+			return direction
+	return Vector2.ZERO
+
+
+static func filter_pad(raw: Vector2) -> Vector2:
+	var dead := GameData.view("joystick_dead_zone")
+	return raw.normalized() * clampf((raw.length() - dead) / (1.0 - dead), 0.0, 1.0)
+
+
+func pad_playing() -> bool:
+	if get_tree().paused or card.visible or summary.visible:
+		return false
+	if replay != null:
+		return replay.mode == "play"
+	return session == null or session.phase == "play"
+
+
+func pad_action(key: int) -> void:
+	match key:
+		JOY_BUTTON_A: _on_pass_pressed()
+		JOY_BUTTON_X: manager.controller.request_shot()
+		JOY_BUTTON_B: manager.controller.request_tackle()
+		JOY_BUTTON_START: _set_paused(true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
