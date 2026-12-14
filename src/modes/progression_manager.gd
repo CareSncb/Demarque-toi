@@ -20,12 +20,15 @@ func _init(save_system: SaveSystem = null, levels: Difficulty = null) -> void:
 
 ## Current level index.
 func level_index() -> int:
-	return difficulty.clamp_index(int(profile.get("level", 0)))
+	return difficulty.clamp_index(int(profile.get("fixed_level", profile.get("level", 0))))
 
 
 ## Records the stars of one exercise and adapts the level.
 ## Returns {from, to} (equal when the level did not change).
 func record(stars: int) -> Dictionary:
+	if profile.has("fixed_level"):
+		profile["exercises"] = int(profile.get("exercises", 0)) + 1
+		return {"from": level_index(), "to": level_index()}
 	var recent: Array = profile.get("recent", [])
 	recent.append(stars)
 	var before := level_index()

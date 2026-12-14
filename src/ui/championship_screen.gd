@@ -155,7 +155,8 @@ func rebuild() -> void:
 func _build_teams() -> void:
 	var box := _card()
 	box.add_child(_label(GameData.text("league.teams_title"), 20, Color("#2f7de1")))
-	for t: Dictionary in championship.cup(cup_id)["teams"]:
+	for slot: Dictionary in championship.cup(cup_id)["teams"]:
+		var t := championship.team(cup_id, slot["id"])
 		var row := HBoxContainer.new()
 		var swatch := ColorRect.new()
 		swatch.color = Color(String(t["kit"]["main"]))
@@ -191,7 +192,7 @@ func _build_season(s: Dictionary) -> void:
 	else:
 		box.add_child(_label(GameData.text("league.round") % [int(s["round"]) + 1, rounds], 20, Color("#2f7de1")))
 		var opp := championship.team(cup_id, championship.opponent(s))
-		box.add_child(_label(GameData.text("league.next") % String(opp["short"]), 18, Color("#1b2a3a")))
+		box.add_child(_label(GameData.text("league.next") % [championship.home_code(cup_id), String(opp["short"])], 18, Color("#1b2a3a")))
 		var play := _button("play", GameData.text("league.play"), Color("#ffd23f"), Color("#1a1a1a"), 60, 26)
 		play.pressed.connect(func() -> void: play_requested.emit(cup_id))
 		box.add_child(play)
@@ -236,6 +237,7 @@ func _build_table(s: Dictionary) -> void:
 			var cell := _label(cells[j], 15 if j != 1 else 16, ink, HORIZONTAL_ALIGNMENT_LEFT if j == 1 else HORIZONTAL_ALIGNMENT_CENTER)
 			cell.autowrap_mode = TextServer.AUTOWRAP_OFF
 			if j == 1:
+				cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if mine:
 				cell.add_theme_font_size_override("font_size", 16 if j != 1 else 17)

@@ -7,6 +7,9 @@ extends RefCounted
 var move := Vector2.ZERO
 ## True while the child is steering; false = autopilot.
 var active := false
+var manual := false
+var assist_idle := false
+var idle_seconds := 0.0
 var _pass_point: Variant = null
 var _shoot := false
 var _tackle := false
@@ -17,33 +20,40 @@ func set_move(direction: Vector2) -> void:
 	move = direction.limit_length(1.0)
 	if move.length() > 0.05:
 		active = true
+		idle_seconds = 0.0
 
 
 ## Asks for a pass toward `point` (the nearest teammate to it receives).
 func request_pass(point: Vector2) -> void:
 	_pass_point = point
 	active = true
+	idle_seconds = 0.0
 
 
 ## Asks for a shot.
 func request_shot() -> void:
 	_shoot = true
 	active = true
+	idle_seconds = 0.0
 
 
 ## Asks for a standing tackle.
 func request_tackle() -> void:
 	_tackle = true
 	active = true
+	idle_seconds = 0.0
 
 
 ## Everything the controller holds, to replay the same inputs later.
 func capture() -> Dictionary:
-	return {"move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
+	return {"manual": manual, "assist_idle": assist_idle, "idle_seconds": idle_seconds, "move": move, "active": active, "pass": _pass_point, "shoot": _shoot, "tackle": _tackle}
 
 
 ## Puts back what capture() returned.
 func restore(data: Dictionary) -> void:
+	manual = bool(data.get("manual", false))
+	assist_idle = bool(data.get("assist_idle", false))
+	idle_seconds = float(data.get("idle_seconds", 0.0))
 	move = data["move"]
 	active = data["active"]
 	_pass_point = data["pass"]

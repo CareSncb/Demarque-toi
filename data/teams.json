@@ -3,7 +3,7 @@
   "teams": [
     {
       "id": "bleus",
-      "name": {"fr": "Les Bleus"},
+      "name": {"fr": "Club Brugge"},
       "home": true,
       "kit": {"main": "#2f7de1", "secondary": "#ffffff", "shorts": "#ffffff", "socks": "#2f7de1", "pattern": "plain",
               "keeper": "#f2c230", "keeper_secondary": "#1a1a1a"},
@@ -17,7 +17,7 @@
     },
     {
       "id": "rouges",
-      "name": {"fr": "Les Rouges"},
+      "name": {"fr": "Standard de Liège"},
       "home": false,
       "kit": {"main": "#e2453c", "secondary": "#1d1d24", "shorts": "#1d1d24", "socks": "#e2453c", "pattern": "plain",
               "keeper": "#23a36e", "keeper_secondary": "#10202a"},

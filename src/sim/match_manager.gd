@@ -19,7 +19,10 @@ var _assign_timer := 0.0
 
 ## Creates the 10 players and the kickoff. `human_role` ("" = all AI) is the
 ## role the child plays in team 0.
-func setup(seed: int, human_role: String = "", config: SimConfig = null) -> void:
+func setup(seed: int, human_role: String = "", config: SimConfig = null, control_mode: String = "") -> void:
+	controller.manual = control_mode == "manual"
+	controller.active = controller.manual
+	controller.assist_idle = control_mode == "assisted"
 	cfg = config if config != null else SimConfig.load_default()
 	state = MatchState.new()
 	state.cfg = cfg
@@ -104,7 +107,11 @@ func step(dt: float) -> void:
 	_check_clock()
 
 
-func _think(_dt: float) -> void:
+func _think(dt: float) -> void:
+	if controller.assist_idle and controller.active and controller.move.is_zero_approx():
+		controller.idle_seconds += dt
+		if controller.idle_seconds >= cfg.t("assist_idle_seconds"):
+			controller.active = false
 	for p in state.players:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
@@ -337,10 +344,12 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.carrier_id = -1
 	state.ball.place(spot)
 	var taker: SimPlayer = null
-	if kind == "goal_kick":
+	if kind == "goal_kick" and not (controller.manual and state.keeper(team).is_human):
 		taker = state.keeper(team)
 	else:
 		for p in state.outfield(team):
+			if p.is_human and controller.manual:
+				continue
 			if taker == null or p.pos.distance_to(spot) < taker.pos.distance_to(spot):
 				taker = p
 	var delay := cfg.t("kickoff_delay") if kind == "kickoff" else cfg.t("restart_delay")
@@ -386,10 +395,14 @@ func _kickoff(team: int, teleport: bool) -> void:
 	_start_restart("kickoff", team, Vector2.ZERO)
 	var taker := state.player(state.restart["taker"])
 	for p in state.outfield(team):
-		if p.role == "FWD":
+		if p.role == "FWD" and not (controller.manual and p.is_human):
 			taker = p
 	state.restart["taker"] = taker.id
 	if teleport:
+		# When the child is the striker, give them the free support spot.
+		if controller.manual and human() != null and human().team == team and human().role == "FWD":
+			human().pos = taker.pos
+			human().target = taker.pos
 		taker.pos = Vector2(-state.attack_sign(team) * 0.5, 0.0)
 
 

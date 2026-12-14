@@ -1,0 +1,98 @@
+{
+  "season": "2026-27",
+  "source": "https://www.proleague.be/jpl-clubs",
+  "home": "BRU",
+  "away": "STA",
+  "clubs": [
+    {
+      "name": "Club Brugge",
+      "short": "BRU",
+      "label": "Club Brugge"
+    },
+    {
+      "name": "KV Kortrijk",
+      "short": "KVK",
+      "label": "Courtrai"
+    },
+    {
+      "name": "RAAL La Louvière",
+      "short": "RAAL",
+      "label": "La Louvière"
+    },
+    {
+      "name": "Lommel SK",
+      "short": "LOM",
+      "label": "Lommel"
+    },
+    {
+      "name": "SK Beveren",
+      "short": "SKB",
+      "label": "Beveren"
+    },
+    {
+      "name": "SV Zulte Waregem",
+      "short": "ZWA",
+      "label": "Zulte Waregem"
+    },
+    {
+      "name": "OH Leuven",
+      "short": "OHL",
+      "label": "OH Leuven"
+    },
+    {
+      "name": "Cercle Brugge",
+      "short": "CER",
+      "label": "Cercle Brugge"
+    },
+    {
+      "name": "KVC Westerlo",
+      "short": "WES",
+      "label": "Westerlo"
+    },
+    {
+      "name": "KV Mechelen",
+      "short": "KVM",
+      "label": "Malines"
+    },
+    {
+      "name": "STVV",
+      "short": "STV",
+      "label": "Saint-Trond"
+    },
+    {
+      "name": "Royal Antwerp FC",
+      "short": "ANT",
+      "label": "Antwerp"
+    },
+    {
+      "name": "Sporting Charleroi",
+      "short": "CHA",
+      "label": "Charleroi"
+    },
+    {
+      "name": "KAA Gent",
+      "short": "GNT",
+      "label": "Gand"
+    },
+    {
+      "name": "KRC Genk",
+      "short": "GNK",
+      "label": "Genk"
+    },
+    {
+      "name": "RSC Anderlecht",
+      "short": "AND",
+      "label": "Anderlecht"
+    },
+    {
+      "name": "Standard de Liège",
+      "short": "STA",
+      "label": "Standard"
+    },
+    {
+      "name": "Royale Union Saint-Gilloise",
+      "short": "USG",
+      "label": "Union SG"
+    }
+  ]
+}

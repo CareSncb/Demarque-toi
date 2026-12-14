@@ -13,6 +13,8 @@ const PATH := "res://data/championship.json"
 var path := "user://championship.json"
 var data: Dictionary = {}
 var state: Dictionary = {}
+var selected_club := ""
+var friendly_club := ""
 
 
 func _init(store_path: String = "") -> void:
@@ -21,6 +23,34 @@ func _init(store_path: String = "") -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	data = parsed if parsed is Dictionary else {}
 	load_now()
+	choose_clubs(SaveSystem.new().load_profile())
+
+
+static func clubs() -> Array:
+	return GameData.read("clubs.json")["clubs"]
+
+
+static func club(code: String) -> Dictionary:
+	for item: Dictionary in clubs():
+		if item["short"] == code:
+			return item
+	return {}
+
+
+func choose_clubs(profile: Dictionary) -> void:
+	var defaults := GameData.read("clubs.json")
+	selected_club = String(profile.get("club", ""))
+	friendly_club = String(profile.get("rival", ""))
+	if club(selected_club).is_empty():
+		selected_club = defaults["home"]
+	if club(friendly_club).is_empty() or friendly_club == selected_club:
+		friendly_club = defaults["home"] if selected_club == defaults["away"] else defaults["away"]
+
+
+# Keep the season's club even if the child changes friendly teams.
+func home_code(cup_id: String) -> String:
+	return String(season(cup_id).get("club", selected_club))
+
 
 
 func load_now() -> void:
@@ -71,11 +101,15 @@ func best_rank(cup_id: String) -> int:
 ## A team of `cup_id` (the child's team included): {id, name, short, skill, speed, kit}.
 func team(cup_id: String, team_id: String) -> Dictionary:
 	if team_id == child_id():
-		return {"id": team_id, "name": "Les Bleus", "short": "BLEUS",
+		var home := club(home_code(cup_id))
+		return {"id": team_id, "name": home["name"], "short": home["short"],
 			"skill": float(data["child_team"]["skill"]), "speed": float(data["child_team"]["speed"])}
 	for t: Dictionary in cup(cup_id).get("teams", []):
 		if String(t["id"]) == team_id:
-			return t
+			var result := t.duplicate()
+			var code := String(t["club"])
+			result.merge(club(GameData.read("clubs.json")["home"] if code == home_code(cup_id) else code), true)
+			return result
 	return {}
 
 
@@ -92,7 +126,7 @@ func start_season(cup_id: String, seed: int) -> Dictionary:
 	var table := {}
 	for id: String in ids:
 		table[id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "for": 0, "against": 0}
-	var s := {"cup": cup_id, "seed": seed, "round": 0, "schedule": schedule(ids, seed), "table": table,
+	var s := {"club": selected_club, "cup": cup_id, "seed": seed, "round": 0, "schedule": schedule(ids, seed), "table": table,
 		"results": [], "players": {}, "child": {"placement": [], "team": []}, "done": false, "rank": 0,
 		"titles": []}
 	state["seasons"][cup_id] = s

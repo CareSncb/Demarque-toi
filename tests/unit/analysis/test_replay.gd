@@ -144,3 +144,26 @@ func test_the_solution_puts_the_child_where_the_coach_says() -> void:
 		assert_false(guides.is_empty(), "%s: the better place is shown on the ground" % mode)
 	note("well placed: watch %.0f%%, solution %.0f%%" % [good["watch"] * 100.0, good["solution"] * 100.0])
 	assert_true(good["solution"] > good["watch"] + 0.2, "the solution is clearly better placed than what happened")
+
+
+func test_controls_and_difficulty_survive_a_saved_match() -> void:
+	var m := MatchManager.new()
+	m.setup(21, "FWD", Difficulty.load_default().sim_config(4), "manual")
+	assert_true(m.state.restart["taker"] != m.human_id, "a teammate kicks off")
+	var start := m.human().pos
+	m.run_seconds(0.4)
+	assert_eq(m.human().pos, start, "no automatic run")
+	for kind: String in ["corner", "kick_in", "goal_kick"]:
+		m._start_restart(kind, 0, m.human().pos)
+		assert_true(m.state.restart["taker"] != m.human_id, "manual restart " + kind)
+	var assisted := MatchManager.new()
+	assisted.setup(7, "LEFT", Difficulty.load_default().sim_config(4), "assisted")
+	assisted.controller.set_move(Vector2.RIGHT)
+	assisted.controller.set_move(Vector2.ZERO)
+	assisted.run_seconds(1.0)
+	var copy := MatchSnapshot.restore(MatchSnapshot.capture(assisted))
+	assert_true(copy.controller.active, "the child still has control")
+	for game: MatchManager in [assisted, copy]:
+		game.run_seconds(3.0)
+	assert_false(copy.controller.active, "idle assistance resumed")
+	assert_eq(MatchSnapshot.capture(copy), MatchSnapshot.capture(assisted), "same full state including timers, RNG and rules")

@@ -1,5 +1,6 @@
 {
   "_note": "Réglages de la simulation. Unités : mètres, secondes, m/s. Chaque nombre de jeu vit ici.",
+  "assist_idle_seconds": 2.5,
   "fixed_dt": 0.0333333,
 
   "gravity": 9.81,

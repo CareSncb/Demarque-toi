@@ -11,8 +11,16 @@
   "pause": "Pause",
   "resume": "Reprendre",
   "quit": "Quitter le match",
-  "home_team": "BLEUS",
-  "away_team": "ROUGES",
+  "setup": {
+    "level": "Difficulté", "auto": "Auto", "manual": "Manuel", "assisted": "Assisté",
+    "control": "Commandes", "home": "Mon club", "away": "Rival en amical",
+    "manual_tip": "Tu diriges toujours ton joueur.",
+    "assisted_tip": "Après une pause, le jeu t’aide.",
+    "auto_tip": "Le niveau suit tes progrès.",
+    "gamepad": "A  Passe    X  Tir    B  Tacle    Start  Pause"
+  },
+  "home_team": "BRU",
+  "away_team": "STA",
   "goal": "BUT !",
   "half_time": "Mi-temps",
   "full_time": "Fin du match",
@@ -94,7 +102,7 @@
   "stats": {
     "title_end": "Fin du match",
     "title_left": "Ton match",
-    "score_line": "BLEUS %d - %d %s",
+    "score_line": "%s %d - %d %s",
     "played": "tu as joué %d min",
     "counts": {
       "passes": "Passes réussies",
@@ -183,7 +191,7 @@
     "restart": "Nouvelle saison",
     "teams_title": "Les équipes",
     "round": "Journée %d sur %d",
-    "next": "Prochain match : BLEUS contre %s",
+    "next": "Prochain match : %s contre %s",
     "play": "JOUER LE MATCH",
     "table_head": ["", "Équipe", "J", "G", "N", "P", "Diff", "Pts"],
     "last_round": "Journée %d",

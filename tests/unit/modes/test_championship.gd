@@ -216,3 +216,21 @@ func test_a_championship_match_plays_the_round() -> void:
 		played += int(s["table"][id]["played"])
 	assert_eq(played, 6, "the 3 matches of the round count (6 teams have played)")
 	screen.free()
+
+
+func test_all_belgian_clubs_can_play_without_duplicates() -> void:
+	var league := Championship.new(LEAGUE)
+	assert_eq(Championship.clubs().size(), 18, "18 Belgian clubs")
+	for item: Dictionary in Championship.clubs():
+		league.choose_clubs({"club": item["short"], "rival": item["short"]})
+		assert_true(league.selected_club != league.friendly_club, "different friendly opponent")
+		var used := [league.selected_club]
+		for cup: Dictionary in league.cups():
+			for slot: Dictionary in cup["teams"]:
+				var code := String(league.team(cup["id"], slot["id"])["short"])
+				assert_false(code in used, "unique opponent " + code)
+				used.append(code)
+	league.choose_clubs({"club": "AND"})
+	league.start_season("bronze", 53)
+	league.choose_clubs({"club": "STA"})
+	assert_eq(league.home_code("bronze"), "AND", "season keeps its starting club")
