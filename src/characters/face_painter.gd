@@ -73,6 +73,9 @@ static func svg_for(look: Dictionary, expression: String) -> String:
 	for side: float in [-1.0, 1.0]:
 		parts.append(_eye(128.0 + side * 54.0, 72.0, side, eye, shape))
 		parts.append(_brow(128.0 + side * 54.0, 30.0 - float(shape["lift"]), side, eye, brow, shape, hair_color))
+	# Small cheek marks and a curved nose stay readable on the mobile decal.
+	parts.append('<path d="M47 109l-5 8m16-8l-5 8m150-8l-5 8m16-8l-5 8" stroke="#b65646" stroke-width="4" stroke-linecap="round" opacity=".52"/>')
+	parts.append('<path d="M125 110q-4 9 8 7" fill="none" stroke="#663124" stroke-width="4" opacity=".55" stroke-linecap="round"/>')
 	parts.append(_mouth(String(shape["mouth"])))
 	if String(look.get("accessory", "")) == "nose_tape":
 		parts.append('<rect x="104" y="118" width="48" height="14" rx="3" fill="#f4efe6" stroke="%s" stroke-width="2"/>' % INK)

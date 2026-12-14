@@ -14,6 +14,7 @@ const RING_COLOR := Color("#ffd23f")
 
 var manager := MatchManager.new()
 var buffer := SnapshotBuffer.new()
+var _effects := preload("res://src/view/field_effects.gd").new()
 var animator := ActionAnimator.new()
 var camera: MatchCamera
 var controls: TouchControls
@@ -170,7 +171,10 @@ func _ready() -> void:
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
 	get_viewport().msaa_3d = int(GameData.quality()["msaa"]) as Viewport.MSAA
-	add_child(PitchBuilder.build(manager.cfg))
+	var ground := PitchBuilder.build(manager.cfg)
+	add_child(ground)
+	add_child(_effects)
+	_effects.setup(ground)
 	_build_players()
 	ball_node = PitchBuilder.ball()
 	add_child(ball_node)
@@ -215,7 +219,10 @@ func _teams() -> Array[TeamData]:
 	raw["kit"] = kit
 	raw["name"] = {"fr": other["name"]}
 	raw["id"] = opponent_id
-	teams[1] = TeamData.from_dict(raw)
+	teams[1] = TeamData.from_dict(raw).against(teams[0])
+	if teams[1].clashes_with(teams[0]):
+		teams[1] = teams[1].wearing({"main": Color("#e44a31"), "secondary": Color("#321e38"),
+			"shorts": Color("#301e36"), "socks": Color("#f16832"), "pattern": "plain"})
 	return teams
 
 
@@ -665,6 +672,8 @@ func _process_exercise(delta: float) -> void:
 
 ## The shown time jumps (into or out of a replay): start the view afresh.
 func _reset_view() -> void:
+	_effects.reset()
+	_local_lead = Vector2.ZERO
 	buffer.snapshots.clear()
 	buffer.record(manager.state)
 	_accumulator = 0.0
@@ -731,6 +740,7 @@ func _show_summary(finished: bool) -> void:
 			lines.append(GameData.text("league.not_counted"))
 	if not new_trophies.is_empty():
 		_audio_play("reward")
+		_effects.celebrate.call_deferred(summary)
 		# A few names (the panel is small); the others are in "Ma vitrine".
 		var most := int(GameData.view("summary_trophy_names"))
 		var names: Array[String] = []
@@ -815,7 +825,7 @@ func _process(delta: float) -> void:
 		return
 	_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
-	_accumulator = minf(_accumulator + delta * time_scale, 0.25)
+	_accumulator = minf(_accumulator + delta * time_scale * lerpf(1.0, 0.54, _effects.goal_focus(view_time)), 0.25)
 	while _accumulator >= dt:
 		recorder.before_step(manager)
 		manager.step(dt)
@@ -899,6 +909,7 @@ func render(delta: float) -> void:
 			if age < nearest:
 				nearest = age
 				displayed = avatar.touch_ball(ball)
+	displayed = _effects.display(displayed, view_time, delta)
 	ball_node.position = displayed
 	var shadow := Vector3(displayed.x, 0.013, displayed.z)
 	_shadows.set_instance_transform(avatars.size(), Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.37), shadow))
@@ -916,7 +927,7 @@ func render(delta: float) -> void:
 	else:
 		# During a correction the camera keeps the child AND the right place in view.
 		var focus := human_pos.lerp(marker.ideal(), 0.5) if marker.is_showing() else human_pos
-		camera.follow(Vector2(ball.x, ball.z), focus, delta)
+		camera.follow(Vector2(displayed.x, displayed.z), focus, delta, human_pos, _effects.goal_focus(view_time))
 	_update_hud()
 
 
@@ -993,6 +1004,7 @@ func _collect_actions() -> void:
 		var e: Dictionary = state.events[_events_seen]
 		_events_seen += 1
 		_sound_queue.append(e)
+		_effects.record(e, state)
 		if e["type"] == "goal":
 			var scorers: int = e["team"]
 			for p in state.players:
@@ -1041,6 +1053,7 @@ func _update_hud() -> void:
 		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
 			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
 		controls.show_buttons(has_ball, can_tackle, skill)
+		controls.clear_sightlines(camera.unproject_position(ring.position), camera.unproject_position(ball_node.position))
 
 
 # --- Child input ------------------------------------------------------------

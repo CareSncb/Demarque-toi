@@ -152,7 +152,7 @@ func _build_face(head_box: AABB) -> void:
 			eyes_box = mesh_instance.mesh.get_aabb()
 	if eyes_box.size == Vector3.ZERO:
 		eyes_box = AABB(head_box.get_center() + Vector3(-0.05, -0.01, 0.05), Vector3(0.1, 0.03, 0.03))
-	var canvas := 0.125
+	var canvas := 0.144
 	face_decal = Decal.new()
 	face_decal.name = "Face"
 	face_decal.size = Vector3(canvas, 0.11, canvas)

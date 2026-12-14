@@ -158,4 +158,41 @@ func test_skill_button_leaves_shoot_and_pass_available() -> void:
 		for action: String in ["pass", "shoot"]:
 			var other := controls._buttons[action] as Button
 			assert_true(gesture.visible and other.visible and not gesture.get_rect().intersects(other.get_rect()), "skill leaves " + action + " accessible")
+	var shoot := controls._buttons["shoot"] as Button
+	var area := shoot.get_rect()
+	controls.clear_sightlines(Vector2.ZERO, area.get_center())
+	assert_true(shoot.modulate.a < 0.3 and shoot.get_rect() == area, "see through the button without losing its hit area")
 	controls.free()
+
+
+func test_camera_keeps_opposite_corners_visible() -> void:
+	var camera := MatchCamera.new()
+	tree.root.add_child(camera)
+	camera.setup()
+	var cfg := SimConfig.load_default()
+	for side: float in [-1.0, 1.0]:
+		for end: float in [-1.0, 1.0]:
+			var ball := Vector2(cfg.half_length * side, cfg.half_width * end)
+			camera.follow(ball, -ball, 0.016, -ball, 1.0)
+			for point: Vector2 in [ball, -ball]:
+				var pixel := camera.unproject_position(Vector3(point.x, 0, point.y))
+				assert_true(camera.get_viewport().get_visible_rect().has_point(pixel), "both corners remain visible")
+	camera.free()
+
+
+func test_goal_ripple_and_slow_motion_are_temporary() -> void:
+	var m := MatchManager.new()
+	m.setup(7)
+	var ground := PitchBuilder.build(m.cfg)
+	var effects := preload("res://src/view/field_effects.gd").new()
+	ground.add_child(effects)
+	tree.root.add_child(ground)
+	effects.setup(ground)
+	effects.record({"type": "goal", "team": 0, "t": 12.0}, m.state)
+	var ball := effects.display(Vector3.ZERO, 12.1, 0.016)
+	assert_true(ball.x > m.cfg.half_length and effects.goal_focus(12.1) > 0.5, "goal camera and impact")
+	assert_true(absf(float(effects._nets[1].get_shader_parameter("ripple"))) > 0.01, "net moves")
+	effects.display(Vector3.ZERO, 14.0, 0.016)
+	assert_eq(effects.goal_focus(14.0), 0.0, "back to game speed")
+	assert_eq(float(effects._nets[1].get_shader_parameter("ripple")), 0.0, "net settles")
+	ground.free()

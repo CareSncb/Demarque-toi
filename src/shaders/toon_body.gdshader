@@ -20,7 +20,7 @@ uniform bool keeper_gloves = false;
 uniform float light_band = 0.08;
 uniform float band_softness = 0.03;
 uniform vec4 rim_color : source_color = vec4(1.0, 0.95, 0.85, 1.0);
-uniform float rim_strength = 0.28;
+uniform float rim_strength = 0.17;
 uniform float rim_power = 3.5;
 // Faces stay lit: anime faces are rarely cut in half by shadow.
 uniform float face_light_band = -0.45;
@@ -55,7 +55,7 @@ float digit(int d, vec2 uv) {
 	// segments: a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle
 	int masks[10] = int[](63, 6, 91, 79, 102, 109, 125, 7, 127, 111);
 	int m = masks[clamp(d, 0, 9)];
-	float w = 0.13;
+	float w = 0.155;
 	vec2 tl = vec2(0.15, 0.1), tr = vec2(0.85, 0.1), ml = vec2(0.15, 0.5), mr = vec2(0.85, 0.5), bl = vec2(0.15, 0.9), br = vec2(0.85, 0.9);
 	float c = 0.0;
 	if ((m & 1) != 0) c = max(c, segment(uv, tl, tr, w));
@@ -89,7 +89,9 @@ void fragment() {
 			if (pattern == 2 && fract((x + 1.0) / 0.12) < 0.5) albedo = shirt_secondary.rgb;
 			if (pattern == 3 && fract(y / 0.11) < 0.5) albedo = shirt_secondary.rgb;
 		}
-		if (ax > 0.33) albedo = shirt_secondary.rgb;                 // sleeve cuffs
+		if (ax > 0.307 || (y > 1.46 && ax > 0.16)) albedo = shirt_secondary.rgb;
+		if (y < 1.055 || (length(vec2(x, (y - 1.54) * 1.3)) < 0.105)) albedo = shirt_secondary.rgb;
+		if (!back && length(vec2(x - 0.087, y - 1.375)) < 0.035) albedo = vec3(1.0, 0.57, 0.04);                 // sleeve cuffs
 		if (y > 1.5 && ax < 0.16) albedo = shirt_secondary.rgb;      // collar
 		if (back && ax < 0.13 && y > 1.08 && y < 1.38) {             // number on the back
 			// Seen from behind, the character's left (+x) is on the viewer's left.
@@ -103,7 +105,8 @@ void fragment() {
 			} else if (u > 0.25 && u < 0.75) {
 				ink = digit(ones, vec2((u - 0.25) * 2.0, v));
 			}
-			albedo = mix(albedo, shirt_secondary.rgb, ink);
+			vec3 number_color = dot(shirt_main.rgb, vec3(0.21, 0.72, 0.07)) > 0.43 ? vec3(0.012, 0.028, 0.066) : vec3(1.0, 0.96, 0.78);
+			albedo = mix(albedo, number_color, ink);
 		}
 	} else if (region == 4 && keeper_gloves && abs(x) > 0.68) {
 		albedo = gloves_color.rgb;

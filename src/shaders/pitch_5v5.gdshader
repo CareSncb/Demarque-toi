@@ -3,9 +3,9 @@ shader_type spatial;
 // on the world origin: x runs goal to goal, z across. All sizes in metres.
 render_mode specular_disabled;
 
-uniform vec4 grass_light : source_color = vec4(0.36, 0.66, 0.27, 1.0);
-uniform vec4 grass_dark : source_color = vec4(0.30, 0.57, 0.22, 1.0);
-uniform vec4 line_color : source_color = vec4(0.97, 0.97, 0.94, 1.0);
+uniform vec4 grass_light : source_color = vec4(0.245, 0.62, 0.405, 1.0);
+uniform vec4 grass_dark : source_color = vec4(0.20, 0.565, 0.358, 1.0);
+uniform vec4 line_color : source_color = vec4(0.94, 0.96, 0.82, 1.0);
 uniform float stripe_width = 3.5;
 uniform float line_width = 0.1;
 uniform float half_length = 17.5;
@@ -21,7 +21,8 @@ void vertex() {
 }
 
 float band(float d) {
-	return 1.0 - smoothstep(line_width * 0.5 - 0.015, line_width * 0.5 + 0.015, abs(d));
+	float aa = max(fwidth(d) * 0.58, 0.009);
+	return 1.0 - smoothstep(line_width * 0.5 - aa, line_width * 0.5 + aa, abs(d));
 }
 
 void fragment() {
@@ -30,7 +31,11 @@ void fragment() {
 	float stripe = mod(floor((p.x + half_length) / stripe_width), 2.0);
 	vec3 grass = mix(grass_light.rgb, grass_dark.rgb, stripe);
 	float grain = fract(sin(dot(floor(p * 7.0), vec2(12.9898, 78.233))) * 43758.5453);
-	grass *= 0.95 + grain * 0.07;
+	float blades = fract(sin(dot(floor(p * vec2(16.0, 10.0)), vec2(3.47, 21.76))) * 3345.03);
+	grass *= 0.94 + grain * 0.08 + blades * 0.055;
+	float worn = length((a - vec2(half_length - 0.8, 0.0)) / vec2(2.4, 3.2));
+	grass = mix(grass, vec3(0.39, 0.31, 0.095), (1.0 - smoothstep(0.1, 1.15, worn + grain * 0.2)) * (0.28 + 0.4 * blades));
+	grass *= 1.0 - 0.13 * smoothstep(0.25, 0.95, length(p / vec2(half_length, half_width)));
 	float inside_x = step(a.x, half_length + line_width);
 	float inside_z = step(a.y, half_width + line_width);
 	float lines = 0.0;
@@ -47,13 +52,21 @@ void fragment() {
 	lines = max(lines, band(a.x - (half_length - area_depth)) * step(a.y, area_half_width));
 	// Outside the lines the grass is a little darker.
 	float outside = 1.0 - step(a.x, half_length) * step(a.y, half_width);
-	grass *= 1.0 - outside * 0.12;
+	float edge = max(a.x - half_length, a.y - half_width);
+	grass = mix(grass, vec3(0.043, 0.202, 0.119), outside * 0.8);
+	grass = mix(grass, vec3(0.48, 0.205, 0.10) * (0.92 + grain * 0.12), smoothstep(1.38, 1.43, edge));
+	grass = mix(grass, vec3(0.073, 0.234, 0.145), smoothstep(4.5, 4.6, edge));
+	grass += vec3(0.32, 0.32, 0.21) * band(edge - 1.65);
+	grass *= 1.0 - 0.38 * smoothstep(2.05, 2.45, edge) * (1.0 - smoothstep(2.6, 3.25, edge));
+	float shade = 0.27 + 0.11 * sin(p.x * 1.2) + 0.09 * sin(p.x * 2.9 + p.y);
+	grass *= 1.0 - shade * smoothstep(half_width - 1.4, half_width + 3.7, -p.y);
+	NORMAL = normalize(NORMAL + vec3(blades - 0.5, grain - 0.5, 0.0) * 0.12);
 	ALBEDO = mix(grass, line_color.rgb, lines);
 	ROUGHNESS = 1.0;
 }
 
 void light() {
-	float lit = smoothstep(0.0, 0.05, dot(NORMAL, LIGHT));
+	float lit = smoothstep(0.24, 0.94, dot(NORMAL, LIGHT));
 	float shadow = mix(0.55, 1.0, smoothstep(0.4, 0.6, ATTENUATION));
 	DIFFUSE_LIGHT += LIGHT_COLOR * lit * shadow / PI;
 }

@@ -8,3 +8,7 @@
 ## Gestes et contacts au sol
 
 Les ajustements de pose et le shader de contact au sol ont été créés dans ce projet. Les captures du lot 2 montrent les ressources déjà intégrées, dont les modèles Quaternius sous CC0. Aucune nouvelle ressource tierce.
+
+## Académie du soleil
+
+Le décor de club, les figurants, les fanions, le motif solaire et les effets ont été produits par code pour ce jeu à partir de primitives Godot. Les shaders du terrain, du filet et du maillot et les expressions SVG adaptent les ressources du projet. Les captures utilisent les personnages Quaternius déjà répertoriés. Aucun logo officiel ou nouvel élément tiers.

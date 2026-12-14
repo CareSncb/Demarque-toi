@@ -40,7 +40,7 @@ func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "") -> void:
 	var action := _buttons["tackle"] as Button
 	action.visible = (can_tackle and not has_ball) or skill != ""
 	action.text = GameData.text(skill if skill != "" else "tackle")
-	action.add_theme_font_size_override("font_size", 22 if skill != "" else 26)
+	action.add_theme_font_size_override("font_size", 17 if ScreenOrientation.handheld() else (22 if skill != "" else 26))
 	_layout_buttons()
 
 
@@ -50,7 +50,7 @@ func stick() -> Vector2:
 
 
 func _make_button(kind: String) -> Button:
-	var side := GameData.view("button_size")
+	var side := GameData.view("handheld_button_size" if ScreenOrientation.handheld() else "button_size")
 	var button := Button.new()
 	button.text = GameData.text(kind)
 	button.custom_minimum_size = Vector2(side, side)
@@ -64,7 +64,7 @@ func _make_button(kind: String) -> Button:
 		style.border_color = Color(1, 1, 1, 0.9)
 		style.set_border_width_all(4)
 		button.add_theme_stylebox_override(state, style)
-	button.add_theme_font_size_override("font_size", 26)
+	button.add_theme_font_size_override("font_size", 18 if ScreenOrientation.handheld() else 24)
 	button.add_theme_color_override("font_color", Color.WHITE)
 	button.pressed.connect(_on_button.bind(kind))
 	add_child(button)
@@ -90,8 +90,16 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+## Leave the play visible through the buttons. Hit regions never move.
+func clear_sightlines(child: Vector2, ball: Vector2) -> void:
+	var opacity := 0.48 if ScreenOrientation.handheld() else 0.90
+	for button: Button in _buttons.values():
+		var area := button.get_rect().grow(12.0)
+		button.modulate.a = 0.22 if area.has_point(child) or area.has_point(ball) else opacity
+
+
 func _layout_buttons() -> void:
-	var button := GameData.view("button_size")
+	var button := GameData.view("handheld_button_size" if ScreenOrientation.handheld() else "button_size")
 	var margin := 18.0
 	var right := size.x - button - margin
 	var bottom := size.y - button - margin

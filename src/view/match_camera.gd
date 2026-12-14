@@ -17,13 +17,26 @@ func setup() -> void:
 
 
 ## Follows a weighted point between the ball and the child's player.
-func follow(ball: Vector2, human: Vector2, delta: float) -> void:
-	var weight := GameData.view("camera_follow_ball")
-	var wanted := ball.x * weight + human.x * (1.0 - weight)
-	var limit := GameData.view("camera_x_limit")
-	wanted = clampf(wanted, -limit, limit)
-	_target_x = lerpf(_target_x, wanted, clampf(delta * GameData.view("camera_smoothing"), 0.0, 1.0))
+func follow(ball: Vector2, human: Vector2, delta: float, child: Variant = null, goal := 0.0) -> void:
+	var weight := lerpf(GameData.view("camera_follow_ball"), 0.95, goal)
+	var wanted := lerpf(human.x, ball.x, weight)
+	var limit := GameData.view("camera_x_limit") + 5.0 * goal
+	var smoothing := 1.0 - exp(-delta * GameData.view("camera_smoothing"))
+	_target_x = lerpf(_target_x, clampf(wanted, -limit, limit), smoothing)
 	_place(_target_x)
+	var actual: Vector2 = human if child == null else child
+	var close := 1.0 - smoothstep(3.0, 11.0, ball.distance_to(actual))
+	var target := GameData.view("camera_fov") - 2.7 * close - 5.0 * goal
+	# Fit both feet and heads using the camera-space frustum, even on narrow screens.
+	var viewport_size := get_viewport().get_visible_rect().size
+	var aspect := viewport_size.x / maxf(1.0, viewport_size.y)
+	var required := 0.0
+	for point: Vector2 in [ball, actual, human]:
+		for height: float in [0.0, 2.1]:
+			var local := to_local(Vector3(point.x, height, point.y))
+			var extent := maxf(absf(local.y), absf(local.x) / aspect)
+			required = maxf(required, rad_to_deg(2.0 * atan2(extent, -local.z * 0.93)))
+	fov = clampf(maxf(required, lerpf(fov, target, smoothing)), 30.0, 105.0)
 
 
 func _place(x: float) -> void:
