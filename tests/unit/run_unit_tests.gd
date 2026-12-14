@@ -36,6 +36,7 @@ func _run() -> void:
 	var audio := root.get_node_or_null("Audio")
 	if audio != null:
 		audio.set("settings_path", "user://test_runner_settings.json")
+		audio.set("settings", {"music": false, "sounds": false, "voice": false})
 		audio.set("speaker", func(_text: String) -> void: pass)
 	for path: String in SUITES:
 		var script: GDScript = load(path)

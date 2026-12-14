@@ -236,6 +236,62 @@ func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 		m.mark_id = -1
 
 
+# Read the flight, never the opposing controller's intended recipient.
+# One chaser attacks the ball. Keep one spare and pair up to two markers
+# with the most dangerous runs. Reassign only if the total route improves.
+func _guard_pass(mates: Array[SimPlayer], chaser: SimPlayer) -> void:
+	var goal := state.own_goal(team)
+	var lane: Vector2 = engine.intercept(chaser)["point"]
+	var threats: Array[SimPlayer] = []
+	for opponent in state.outfield(1 - team):
+		var read := engine.defensive_read(opponent)
+		if read.distance_to(goal) > cfg.t("pass_guard_depth"):
+			continue
+		if read.distance_to(lane) < cfg.t("pass_guard_lane"):
+			continue
+		threats.append(opponent)
+	# Compare the possible pairs together so a marker does not cross the
+	# whole box and abandon a nearby runner for a marginally closer threat.
+	var routes: Array[Dictionary] = []
+	for mate in mates:
+		if mate == chaser:
+			continue
+		for opponent in threats:
+			routes.append({"mate": mate, "rival": opponent, "cost": _guard_cost(mate, opponent)})
+	var marks := {}
+	var best := INF
+	var pair := threats.size() >= 2 and mates.size() - int(not chaser.is_keeper) >= 3
+	for i in routes.size():
+		var a := routes[i]
+		if not pair:
+			if a.cost < best:
+				best = a.cost
+				marks = {a.mate.id: a.rival.id}
+			continue
+		for j in range(i + 1, routes.size()):
+			var b := routes[j]
+			if a.mate == b.mate or a.rival == b.rival:
+				continue
+			var total: float = a.cost + b.cost
+			if total < best:
+				best = total
+				marks = {a.mate.id: a.rival.id, b.mate.id: b.rival.id}
+	for mate in mates:
+		mate.mark_id = marks.get(mate.id, -1)
+		mate.job = "chase" if mate == chaser else "shape"
+		if mate.mark_id >= 0:
+			mate.job = "mark"
+	if chaser.is_keeper:
+		chaser.job = "chase"
+
+
+func _guard_cost(mate: SimPlayer, opponent: SimPlayer) -> float:
+	var read := engine.defensive_read(opponent)
+	var goal_side := read + read.direction_to(state.own_goal(team)) * cfg.t("mark_distance")
+	var continuity := cfg.t("pass_guard_switch_cost") if mate.mark_id == opponent.id else 0.0
+	return mate.pos.distance_to(goal_side) + read.distance_to(state.own_goal(team)) * cfg.t("pass_guard_goal_weight") - continuity
+
+
 func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 	presser_id = -1
 	var candidates: Array[SimPlayer] = mates.duplicate()
@@ -256,6 +312,9 @@ func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 	var intended := state.player(target_id)
 	if intended != null and engine.guides_pass(intended) and state.clock - float(state.pending_pass.time) < float(cfg.tuning.child_pass.prediction_seconds):
 		chaser = intended
+	if chaser != null and state.pending_pass.get("team", -1) == 1 - team and state.ball.speed() >= cfg.t("pass_guard_min_speed"):
+		_guard_pass(mates, chaser)
+		return
 	var others_phase := shape_phase()
 	for m in mates:
 		m.mark_id = -1

@@ -124,7 +124,7 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided 
 func shoot(p: SimPlayer, aim: Vector2, first_time := false) -> bool:
 	if not can_kick(p):
 		return false
-	var origin := state.ball.pos if first_time else p.pos
+	var origin := state.ball.pos
 	var dir := origin.direction_to(aim).rotated(_strike_error(p, cfg.t("shot_error")))
 	var speed := cfg.t("shot_speed") * lerpf(0.8, 1.1, p.skill)
 	var lift := state.rng.randf_range(0.0, cfg.t("shot_lift_max"))

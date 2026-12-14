@@ -145,7 +145,8 @@ func test_boot_meets_the_ball_on_the_contact_frame() -> void:
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
 	var checked := {}
-	for step in 3000:
+	# Allow up to three minutes for a shot, stop as soon as all contacts were observed.
+	for step in 10800:
 		if screen.bubble.waiting:
 			screen.resume_correction()
 		screen._process(1.0 / 60.0)

@@ -292,7 +292,7 @@
   "chip_lift": 4.0,
 
   "shot_range": 13.0,
-  "shot_speed": 14.0,
+  "shot_speed": 16.0,
   "shot_error": 0.09,
   "save_base": 0.62,
   "save_speed_penalty": 0.04,
@@ -337,6 +337,13 @@
 
   "cover_distance": 4.0,
   "mark_distance": 1.8,
+  "pass_guard_depth": 13.0,
+  "backpass_margin": 0.65,
+  "backpass_overrun": 3.0,
+  "pass_guard_goal_weight": 0.85,
+  "pass_guard_min_speed": 2.0,
+  "pass_guard_switch_cost": 1.2,
+  "pass_guard_lane": 2.2,
   "mark_release_distance": 16.0,
   "press_switch_margin": 0.4,
   "run_margin": 0.12,

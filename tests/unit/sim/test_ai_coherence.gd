@@ -667,3 +667,79 @@ func test_sliding_tackle_commits_and_recovers() -> void:
 	assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "replay")
 	m.run_seconds(0.65)
 	assert_true(p.pos.y > 0.0, "can move after getting up")
+
+
+func test_guard_diagonal_without_reading_receiver() -> void:
+	for team in [0, 1]:
+		var m := MatchManager.new()
+		m.setup(7, "", Difficulty.load_default().sim_config(2))
+		var s := m.state
+		var sign_x := s.attack_sign(team)
+		var defenders := s.outfield(team)
+		var rivals := s.outfield(1 - team)
+		var positions := [Vector2(-11, 1), Vector2(-9, -5), Vector2(-8, 6), Vector2(-3, 1),
+			Vector2(-2, 7), Vector2(-11, -7), Vector2(-10, 5), Vector2(-9, 0)]
+		for i in 4:
+			defenders[i].pos = positions[i] * Vector2(sign_x, 1)
+			rivals[i].pos = positions[i + 4] * Vector2(sign_x, 1)
+		s.restart = {}
+		s.clock = 3.0
+		s.carrier_id = -1
+		s.possession_team = 1 - team
+		s.ball.place(Vector2(-3 * sign_x, 6))
+		s.ball.kick(s.ball.pos.direction_to(rivals[1].pos), 10.5)
+		s.pending_pass = {"team": 1 - team, "from": rivals[0].id, "target_id": rivals[1].id, "time": s.clock, "point": rivals[1].pos}
+		for target in [1, 3]:
+			s.pending_pass.target_id = rivals[target].id
+			s.pending_pass.point = rivals[target].pos
+			m.brains[team].assign()
+			var jobs: Array[String] = []
+			for p in defenders:
+				jobs.append(p.job)
+			assert_eq(jobs.count("chase"), 1, "one interceptor")
+			assert_eq(jobs.count("shape"), 1, "one spare")
+			assert_eq(defenders[0].mark_id, rivals[3].id, "screen the centre")
+			assert_eq(defenders[2].mark_id, rivals[2].id, "follow the far runner")
+		s.pending_pass = {}
+		m.brains[team].assign()
+		for p in defenders:
+			assert_eq(p.mark_id, -1, "release after deflection")
+
+
+func test_backpass_and_keeper_first_touch_on_both_sides() -> void:
+	for team in [0, 1]:
+		var m := Fx.match(7)
+		var s := m.state
+		s.restart = {}
+		var forward := Vector2(s.attack_sign(team), 0)
+		var goal := s.own_goal(team)
+		s.ball.place(goal + forward * 8.0)
+		assert_true(m.ai.risks_own_goal(team, goal + forward), "do not play into goal")
+		assert_false(m.ai.risks_own_goal(team, goal + forward + Vector2.UP * 5), "wide return is safe")
+		assert_false(m.ai.risks_own_goal(team, goal + forward * 6), "short pass can stay central")
+		var k := s.keeper(team)
+		k.pos = goal + forward * 0.15
+		k.vel = -forward * 2.0
+		k.facing = -forward
+		s.ball.place(k.pos)
+		m._take_control(k, false)
+		assert_false(k.has_gloves_on_ball, "backpass at feet")
+		assert_true((s.ball.pos - k.pos).dot(forward) > 0.0, "touch toward pitch")
+		assert_true(k.vel.dot(forward) >= 0.0, "stop retreating")
+		m.run_seconds(0.35)
+		assert_eq(s.events_of("goal").size(), 0, "no automatic own goal")
+
+
+func test_shot_direction_starts_at_the_ball() -> void:
+	for team in [0, 1]:
+		var m := Fx.match(7)
+		var s := m.state
+		var p := s.outfield(team)[3]
+		s.restart = {}
+		s.carrier_id = p.id
+		p.pos = s.opp_goal(team) - Vector2(s.attack_sign(team) * 4.0, 0)
+		s.ball.place(p.pos + Vector2.UP * 0.4)
+		m.cfg.tuning.shot_error = 0.0
+		var aim := s.opp_goal(team) + Vector2.DOWN
+		assert_true(m.actions.shoot(p, aim), "shot from a lateral touch")
+		assert_true(s.ball.vel.normalized().is_equal_approx(s.ball.pos.direction_to(aim)), "direction from ball to goal")

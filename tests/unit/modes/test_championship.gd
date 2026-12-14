@@ -101,12 +101,12 @@ func test_the_other_matches_are_really_played() -> void:
 	assert_eq(Championship.simulate_all([job], {"stop": true}), [], "a stopped simulation gives nothing")
 	# A weak team and a strong team: the Bleus do better against the weak one.
 	var points := {"renards": 0, "tigres": 0}
-	for seed in [1, 2, 3]:
+	for seed in range(1, 7):
 		for pair: Array in [["bronze", "renards"], ["or", "tigres"]]:
 			var r: Dictionary = Championship.simulate_all([{"home": "bleus", "away": pair[1], "seed": seed,
 				"cfg": _short_config(league, pair[0], pair[1], 90.0)}])[0]
 			points[pair[1]] += 3 if r["score"][0] > r["score"][1] else (1 if r["score"][0] == r["score"][1] else 0)
-	note("Bleus' points over 3 matches: against Renards %d, against Tigres %d" % [points["renards"], points["tigres"]])
+	note("Bleus' points over 6 matches: against Renards %d, against Tigres %d" % [points["renards"], points["tigres"]])
 	assert_true(int(points["renards"]) > int(points["tigres"]), "the level of a team matters")
 
 

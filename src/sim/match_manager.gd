@@ -647,6 +647,17 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 		if not p.dribble_dir.is_zero_approx():
 			p.facing = p.dribble_dir
 			ball.pos = p.pos + p.facing * cfg.t("carry_close")
+	# Cushion a ball at the keeper's feet towards the pitch. A retreating
+	# keeper should not keep steering the first touch into their own net.
+	if p.is_keeper and not saved_shot and not (p.is_human and controller.active) and state.in_own_area(p.team, p.pos):
+		var forward := Vector2(state.attack_sign(p.team), 0.0)
+		if (p.pos - state.own_goal(p.team)).dot(forward) < cfg.t("backpass_overrun"):
+			p.dribble_dir = Vector2.ZERO
+			p.target = p.pos
+			p.desired_speed = 0.0
+			p.vel.x = forward.x * maxf(0.0, p.vel.dot(forward))
+			p.facing = forward
+			ball.place(p.pos + forward * cfg.t("hold_distance"))
 	if saved_shot:
 		p.has_gloves_on_ball = true
 		p.caught_at = state.clock

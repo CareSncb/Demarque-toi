@@ -361,8 +361,21 @@ func decide_on_ball(p: SimPlayer) -> void:
 	_apply(p, best)
 
 
+# A missed return pass must run wide of our posts. Project from the
+# ball, allowing for a receiver stepping over it or missing the touch.
+func risks_own_goal(team: int, aim: Vector2) -> bool:
+	var start := state.ball.pos
+	var delta := aim - start
+	if delta.x * state.attack_sign(team) >= -0.001:
+		return false
+	var t := (state.own_goal(team).x - start.x) / delta.x
+	if t < 0.0 or (t - 1.0) * delta.length() > cfg.t("backpass_overrun"):
+		return false
+	return absf(start.y + t * delta.y) < cfg.goal_width * 0.5 + cfg.t("backpass_margin")
+
+
 ## Every option of the carrier `p` with its value, without noise and without
-## acting: shot {aim}, pass {to, success}, dribble {dir}, hold. Shared with
+## acting: shot {aim}, pass {to, success}, dribble {dir}, clear, hold. Shared with
 ## DecisionAnalyzer, which compares the child's choice with these options.
 func score_options(p: SimPlayer) -> Array[Dictionary]:
 	var team := p.team
@@ -396,6 +409,14 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			safety = plan.lane
 			if not plan.reachable or safety < float(cfg.tuning.child_pass.lane_min):
 				continue
+		if (lead.x - state.ball.pos.x) * state.attack_sign(team) < 0.0:
+			var delivery := actions.delivery(p, mate)
+			if risks_own_goal(team, delivery.aim):
+				# Replace the risky return with a clearance up the same flank.
+				# Keep it behind safe passes unless the carrier is under pressure.
+				var side := 1.0 if mate.pos.y >= p.pos.y else -1.0
+				options.append({"kind": "clear", "value": -loss + pressure * 0.1, "side": side})
+				continue
 		var free := engine.free_at(mate, lead)
 		var success := safety * free
 		var gain := engine.threat(lead, team) - here
@@ -421,6 +442,8 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			value -= 0.15
 		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})
 	# Dribbles and keeping the ball.
+	if options.is_empty() and p.must_pass:
+		options.append({"kind": "clear", "value": 0.0})
 	if not p.must_pass:
 		var forward := Vector2(state.attack_sign(team), 0.0)
 		for degrees: float in [-70.0, -35.0, 0.0, 35.0, 70.0]:
@@ -440,6 +463,10 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 
 func _apply(p: SimPlayer, choice: Dictionary) -> void:
 	match String(choice["kind"]):
+		"clear":
+			var side: float = choice.get("side", 1.0 if p.pos.y >= 0.0 else -1.0)
+			var flank := Vector2(p.pos.x + state.attack_sign(p.team) * cfg.area_depth, side * (cfg.half_width - 1.0))
+			actions.pass_to_point(p, engine.clamp_to_pitch(flank, 0.5))
 		"shot":
 			actions.shoot(p, choice["aim"])
 		"pass":
