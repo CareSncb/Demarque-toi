@@ -75,12 +75,24 @@ func run_seconds(seconds: float) -> void:
 func step(dt: float) -> void:
 	if state.finished:
 		return
+	if controller.assist_idle and controller.active and controller.move.is_zero_approx():
+		controller.idle_seconds += dt
+		if controller.idle_seconds >= cfg.t("assist_idle_seconds"):
+			controller.active = false
 	state.tick += 1
 	state.clock += dt
 	for p in state.players:
 		p.tick_timers(dt)
 	if not state.restart.is_empty():
 		_update_restart(dt)
+		if state.restart.get("kind") == "kickoff":
+			# No queued kick, movement or tactical assignment during the stoppage.
+			controller.take_pass()
+			controller.take_shot()
+			controller.take_tackle()
+			controller.take_call()
+			_check_clock()
+			return
 	_assign_timer -= dt
 	if _assign_timer <= 0.0:
 		_assign_timer = cfg.t("assign_interval")
@@ -127,10 +139,6 @@ func _think(dt: float) -> void:
 		if child != null and owner != null and owner != child and owner.team == child.team and engine.guides_pass(child):
 			child.call_until = state.clock + float(cfg.tuning.child_pass.call_window)
 			owner.think_timer = 0.0
-	if controller.assist_idle and controller.active and controller.move.is_zero_approx():
-		controller.idle_seconds += dt
-		if controller.idle_seconds >= cfg.t("assist_idle_seconds"):
-			controller.active = false
 	for p in state.players:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
@@ -538,7 +546,9 @@ func _goal(team: int) -> void:
 	state.log_event("goal", team, scorer, {"score": "%d-%d" % [state.score[0], state.score[1]], "own_goal": own_goal})
 	state.pending_shot = {}
 	state.pending_pass = {}
+	var crossing := Vector3(state.ball.pos.x, state.ball.height, state.ball.pos.y)
 	_kickoff(1 - team, false)
+	state.restart["crossing"] = crossing
 
 
 func _start_restart(kind: String, team: int, spot: Vector2) -> void:
@@ -555,7 +565,15 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 		member.assisted_by = -1
 		member.run_kind = ""
 	var taker: SimPlayer = null
-	if kind == "goal_kick" and not ((controller.manual or controller.assist_idle) and state.keeper(team).is_human):
+	if kind == "kickoff":
+		var role := "FWD"
+		if (controller.manual or controller.assist_idle) and human() != null and human().team == team and human().role == role:
+			role = "LEFT"
+		for p in state.outfield(team):
+			if p.role == role:
+				taker = p
+				break
+	elif kind == "goal_kick" and not ((controller.manual or controller.assist_idle) and state.keeper(team).is_human):
 		taker = state.keeper(team)
 	else:
 		for p in state.outfield(team):
@@ -573,6 +591,8 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 func _update_restart(dt: float) -> void:
 	var r := state.restart
 	r["timer"] = float(r["timer"]) - dt
+	if r.kind == "kickoff" and not r.lineup and float(r.timer) <= cfg.t("kickoff_delay"):
+		_line_up()
 	var spot: Vector2 = r["spot"]
 	var team: int = r["team"]
 	# Opponents step back to the minimum distance.
@@ -583,7 +603,11 @@ func _update_restart(dt: float) -> void:
 	var taker := state.player(r["taker"])
 	if float(r["timer"]) <= 0.0 and taker.pos.distance_to(spot) < 0.9:
 		var kind: String = r["kind"]
+		if kind == "kickoff":
+			for brain in brains:
+				brain.begin_kickoff(team)
 		state.restart = {}
+		_assign_timer = 0.0
 		state.carrier_id = taker.id
 		state.possession_team = team
 		state.last_touch_team = team
@@ -591,7 +615,7 @@ func _update_restart(dt: float) -> void:
 		taker.job = "carry"
 		taker.hold_timer = cfg.t("keeper_hold_time")
 		taker.think_timer = 0.0
-		taker.must_pass = kind == "goal_kick" or kind == "corner" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
+		taker.must_pass = kind == "kickoff" or kind == "goal_kick" or kind == "corner" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
 		if not taker.traits.is_empty() and kind in ["kick_in", "corner"]:
 			# Face the field and stop the approach before playing from the line.
 			taker.vel = Vector2.ZERO
@@ -602,26 +626,50 @@ func _update_restart(dt: float) -> void:
 		state.ball.place(spot)
 
 
-func _kickoff(team: int, teleport: bool) -> void:
-	for p in state.players:
-		var anchor := engine.anchor(p, "kickoff")
-		if teleport:
-			p.pos = anchor
-			p.vel = Vector2.ZERO
-			p.facing = Vector2(state.attack_sign(p.team), 0.0)
-		p.target = anchor
+func _kickoff(team: int, immediate: bool) -> void:
 	_start_restart("kickoff", team, Vector2.ZERO)
-	var taker := state.player(state.restart["taker"])
-	for p in state.outfield(team):
-		if p.role == "FWD" and not ((controller.manual or controller.assist_idle) and p.is_human):
-			taker = p
-	state.restart["taker"] = taker.id
-	if teleport:
-		# When the child is the striker, give them the free support spot.
-		if (controller.manual or controller.assist_idle) and human() != null and human().team == team and human().role == "FWD":
-			human().pos = taker.pos
-			human().target = taker.pos
-		taker.pos = Vector2(-state.attack_sign(team) * 0.5, 0.0)
+	state.restart.lineup = false
+	controller.skill_left = 0.0
+	controller.protecting = false
+	controller.recovery = 0.0
+	controller.held = 0.0
+	controller.stride = 0.0
+	controller.last_heading = Vector2.ZERO
+	for p in state.players:
+		p.vel = Vector2.ZERO
+		p.desired_speed = 0.0
+		p.dribble_dir = Vector2.ZERO
+		p.wants_tackle = false
+		p.must_pass = false
+		p.mark_id = -1
+		p.job = "shape"
+		p.stun = 0.0
+		p.kick_cooldown = 0.0
+		p.tackle_cooldown = 0.0
+		p.think_timer = 0.0
+		p.hold_timer = 0.0
+	if immediate:
+		_line_up()
+	else:
+		state.restart.timer += cfg.t("goal_pause")
+
+
+func _line_up() -> void:
+	var r := state.restart
+	r.lineup = true
+	var taker := state.player(r.taker)
+	for p in state.players:
+		var spot := engine.anchor(p, "kickoff")
+		if p == taker:
+			spot = Vector2(-state.attack_sign(p.team) * 0.5, 0.0)
+		elif p.team == taker.team and p.role == "FWD":
+			spot = engine.anchor(taker, "kickoff")
+		elif p.team != taker.team and spot.length() < cfg.rule("restart_min_distance"):
+			spot = spot.normalized() * cfg.rule("restart_min_distance")
+		p.pos = spot
+		p.target = spot
+		p.facing = Vector2(state.attack_sign(p.team), 0.0)
+		p.job = "take" if p == taker else ("keeper" if p.is_keeper else "shape")
 
 
 func _check_clock() -> void:

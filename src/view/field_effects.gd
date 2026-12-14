@@ -3,6 +3,7 @@ extends Node3D
 var shot_at := -100.0
 var goal_at := -100.0
 var _goal_side := 1.0
+var _goal_pause := 0.8
 var _goal_hit := Vector3.ZERO
 var _trail := MeshInstance3D.new()
 var _dust := CPUParticles3D.new()
@@ -72,6 +73,7 @@ func record(event: Dictionary, state: MatchState) -> void:
 		"goal":
 			shot_at = -100.0
 			goal_at = event.t
+			_goal_pause = state.cfg.t("goal_pause")
 			_goal_side = state.attack_sign(event.team)
 			_goal_hit = Vector3(_goal_side * (state.cfg.half_length + 0.78), 0.45, 0.0)
 
@@ -94,7 +96,7 @@ func display(ball: Vector3, clock: float, dt: float) -> Vector3:
 	if age >= 0.0 and age < 1.15:
 		var net := _nets[int(_goal_side > 0.0)]
 		net.set_shader_parameter("ripple", _goal_side * 0.44 * sin(age * 19.0) * exp(-age * 5.2))
-		if age < 0.8:
+		if age < _goal_pause:
 			if absf(_previous.x) > absf(_goal_hit.x) - 1.6 and _previous.x * _goal_side > 0.0 and age < 0.05:
 				_goal_hit.z = _previous.z
 				_goal_hit.y = _previous.y

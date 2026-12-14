@@ -20,6 +20,8 @@ var camera: MatchCamera
 var controls: TouchControls
 var avatars: Array[MatchAvatar] = []
 var ball_node: MeshInstance3D
+var _ball_time := -INF
+var _in_lineup := false
 var _shadows: MultiMesh
 var ring: MeshInstance3D
 var name_label: Label3D
@@ -672,6 +674,9 @@ func _process_exercise(delta: float) -> void:
 
 ## The shown time jumps (into or out of a replay): start the view afresh.
 func _reset_view() -> void:
+	_ball_time = -INF
+	_in_lineup = false
+	ball_node.basis = Basis.IDENTITY
 	_effects.reset()
 	_local_lead = Vector2.ZERO
 	buffer.snapshots.clear()
@@ -872,10 +877,29 @@ func _process_replay(delta: float) -> void:
 
 
 ## Draws the state seen at view_time (public so tests and captures can call it).
+# Integrate the visible displacement, including dribble touches and replay speed.
+static func rolled_basis(previous: Basis, start: Vector3, end: Vector3) -> Basis:
+	var travel := Vector3(end.x - start.x, 0.0, end.z - start.z)
+	var distance := travel.length()
+	if distance < 0.00001 or distance > 2.0:
+		return previous
+	var radius := GameData.view("ball_radius")
+	var airborne := smoothstep(radius, radius + 0.12, minf(start.y, end.y))
+	var angle := distance / radius * lerpf(1.0, 0.34, airborne)
+	return previous.rotated(Vector3.UP.cross(travel) / distance, angle).orthonormalized()
+
+
 func render(delta: float) -> void:
 	var view := buffer.sample(view_time)
 	if view.is_empty():
 		return
+	if view.lineup and not _in_lineup:
+		camera.setup()
+		_local_lead = Vector2.ZERO
+		_ball_time = -INF
+		for avatar in avatars:
+			avatar.clear_actions()
+	_in_lineup = view.lineup
 	var positions: PackedVector2Array = view["pos"]
 	var facings: PackedVector2Array = view["facing"]
 	var velocities: PackedVector2Array = view["vel"]
@@ -910,6 +934,10 @@ func render(delta: float) -> void:
 				nearest = age
 				displayed = avatar.touch_ball(ball)
 	displayed = _effects.display(displayed, view_time, delta)
+	var elapsed := view_time - _ball_time
+	if elapsed > 0.0 and elapsed < 0.2:
+		ball_node.basis = rolled_basis(ball_node.basis, ball_node.position, displayed)
+	_ball_time = view_time
 	ball_node.position = displayed
 	var shadow := Vector3(displayed.x, 0.013, displayed.z)
 	_shadows.set_instance_transform(avatars.size(), Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.37), shadow))

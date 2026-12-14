@@ -106,3 +106,22 @@ func test_duel_and_shot_clips_have_distinct_timing() -> void:
 		assert_near(plan.start + plan.full_duration * contact - plan.skip, 3.0, 0.001, "contact remains on time")
 		assert_near(plan.start + plan.duration - 3.0, GameData.view("shot_follow"), 0.001, "unclipped follow-through")
 	assert_eq(clips.size(), 3, "three different animations")
+
+
+func test_roll_uses_distance_and_kickoff_is_a_cut() -> void:
+	var radius := GameData.view("ball_radius")
+	var start := Vector3.UP * radius
+	var finish := start + Vector3.RIGHT * radius * PI * 0.5
+	var roll := MatchScreen.rolled_basis(Basis.IDENTITY, start, finish)
+	assert_true(roll.y.is_equal_approx(Vector3.RIGHT), "quarter turn along X")
+	assert_true(MatchScreen.rolled_basis(roll, finish, start).is_equal_approx(Basis.IDENTITY), "reverse")
+	assert_eq(MatchScreen.rolled_basis(roll, start, start + Vector3.BACK * 12.0), roll, "no spin on reset")
+	var state := Fx.state_with([{"team": 0, "pos": Vector2(12, 0)}])
+	var buffer := SnapshotBuffer.new()
+	buffer.record(state)
+	state.clock += 0.1
+	state.restart = {"lineup": true}
+	state.players[0].pos = Vector2.ZERO
+	buffer.record(state)
+	assert_eq(buffer.sample(state.clock - 0.01).pos[0], Vector2(12, 0), "no sliding")
+	assert_eq(buffer.sample(state.clock).vel[0], Vector2.ZERO, "no speed spike")

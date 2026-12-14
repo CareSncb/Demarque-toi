@@ -211,6 +211,17 @@ func intercept(p: SimPlayer) -> Dictionary:
 
 ## Formation anchor of `p` for a phase ("attack", "defend", "kickoff"), shifted
 ## with the ball so the block slides together.
+# Read the first steps of a run without predicting an entire dribble.
+func defensive_read(runner: SimPlayer) -> Vector2:
+	var lead := runner.vel * cfg.t("defence_preview")
+	return clamp_to_pitch(runner.pos + lead.limit_length(cfg.t("defence_lead_limit")), 0.5)
+
+
+func pressure_point(carrier: SimPlayer, team: int) -> Vector2:
+	var read := defensive_read(carrier)
+	return read + read.direction_to(state.own_goal(team)) * cfg.t("press_distance")
+
+
 func anchor(p: SimPlayer, phase: String) -> Vector2:
 	var slot := cfg.formation_slot(phase, p.role)
 	var sign := state.attack_sign(p.team)

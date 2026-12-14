@@ -353,3 +353,50 @@ func test_counterpress_after_loose_ball() -> void:
 	assert_true(not p.wants_tackle, "no delayed challenge")
 	m.state.carrier_id = p.id
 	assert_true(not m.can_challenge(p), "no tackle in possession")
+
+
+func test_goal_restores_both_shapes_before_the_first_pass() -> void:
+	for team in 2:
+		var m := MatchManager.new()
+		m.setup(21, "FWD", Difficulty.load_default().sim_config(0), "manual")
+		var dt := m.cfg.t("fixed_dt")
+		m._kickoff(team, true)
+		var initial := PackedVector2Array()
+		for p in m.state.players:
+			initial.append(p.pos)
+			p.pos = Vector2(12, 1)
+			p.vel = Vector2.RIGHT
+		m.state.last_touch_id = 1
+		m._goal(1 - team)
+		m.controller.set_move(Vector2.RIGHT)
+		m.controller.request_shot()
+		m.run_seconds(m.cfg.t("goal_pause") + 0.4)
+		assert_eq(m.state.restart.team, team, "conceding team restarts")
+		assert_eq(m.state.ball.pos, Vector2.ZERO, "centre spot")
+		for p in m.state.players:
+			assert_eq(p.pos, initial[p.id], "every player takes the starting slot")
+			assert_eq(p.vel, Vector2.ZERO, "no early run")
+			assert_true(p.pos.x * m.state.attack_sign(p.team) < 0, "own half")
+			if p.team != team:
+				assert_true(p.pos.length() >= m.cfg.rule("restart_min_distance"), "clear the circle")
+		for tick in 90:
+			m.step(dt)
+			if m.state.in_play():
+				break
+		assert_true(m.state.in_play(), "kickoff released")
+		assert_eq(m.state.last_touch_team, team, "first touch")
+		assert_eq(m.brains[team].phase, "attack", "planned restart is not a counter")
+		assert_true(not m.state.pending_pass.is_empty(), "kickoff pass")
+
+
+func test_defenders_read_moving_opponents() -> void:
+	var m := MatchManager.new()
+	m.setup(7)
+	var runner := m.state.players[6]
+	runner.pos = Vector2.ZERO
+	runner.vel = Vector2(0, 5)
+	var press := m.engine.pressure_point(runner, 0)
+	assert_true(press.y > 0 and press.x < 0, "close the run from the goal side")
+	var marker := m.state.players[2]
+	marker.mark_id = runner.id
+	assert_true(m.ai.mark_spot(marker).y > 0, "track the runner ahead of the pass")

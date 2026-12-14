@@ -54,6 +54,15 @@ func shape_phase() -> String:
 	return "attack" if state.possession_team == team else "defend"
 
 
+# A scheduled restart is not a turnover. Start with a settled shape.
+func begin_kickoff(owner: int) -> void:
+	presser_id = -1
+	runner_id = -1
+	won_ball_at = -100.0
+	lost_ball_at = -100.0
+	_last_possession = owner
+
+
 func _update_phase(carrier: SimPlayer) -> void:
 	var owner := state.possession_team
 	if owner != _last_possession:
@@ -147,7 +156,7 @@ func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 		m.run_kind = ""
 	runner_id = -1
 	var goal := state.own_goal(team)
-	var goal_side := carrier.pos + (goal - carrier.pos).normalized() * cfg.t("press_distance")
+	var goal_side := engine.pressure_point(carrier, team)
 	var ordered := mates.duplicate()
 	ordered.sort_custom(func(a: SimPlayer, b: SimPlayer) -> bool:
 		return engine.time_to_reach(a, goal_side) < engine.time_to_reach(b, goal_side))

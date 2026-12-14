@@ -100,8 +100,7 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			var c1 := state.carrier()
 			if c1 == null:
 				return {"point": p.pos, "sprint": false}
-			var goal1 := state.own_goal(p.team)
-			return {"point": c1.pos + (goal1 - c1.pos).normalized() * cfg.t("press_distance"), "sprint": true}
+			return {"point": engine.pressure_point(c1, p.team), "sprint": true}
 		"cover":
 			var c2 := state.carrier()
 			if c2 == null:
@@ -123,11 +122,12 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 ## Runs to `point`: sprint when asked or far, jog when close.
 func cover_point(p: SimPlayer, c: SimPlayer) -> Vector2:
 	var goal := state.own_goal(p.team)
-	var spot := c.pos + (goal - c.pos).normalized() * cfg.t("cover_distance")
+	var read := engine.defensive_read(c)
+	var spot := read + read.direction_to(goal) * cfg.t("cover_distance")
 	if not p.traits.is_empty():
 		var plays: Dictionary = cfg.tuning.team_play.plays
 		var rule: Dictionary = plays.trap if absf(c.pos.y) >= cfg.half_width - float(plays.trap.edge) else plays.press_pair
-		spot = c.pos + Vector2(-state.attack_sign(p.team) * float(rule.depth), -signf(c.pos.y) * float(rule.lateral))
+		spot = read + Vector2(-state.attack_sign(p.team) * float(rule.depth), -signf(c.pos.y) * float(rule.lateral))
 	return engine.clamp_to_pitch(spot, 0.5)
 
 
@@ -168,7 +168,8 @@ func mark_spot(p: SimPlayer) -> Vector2:
 	if o == null:
 		return engine.anchor(p, "defend")
 	var goal := state.own_goal(p.team)
-	var spot := o.pos + (goal - o.pos).normalized() * cfg.t("mark_distance")
+	var read := engine.defensive_read(o)
+	var spot := read + read.direction_to(goal) * cfg.t("mark_distance")
 	spot += (state.ball.pos - spot).normalized() * 0.6
 	var release := cfg.t("mark_release_distance")
 	var far := o.pos.distance_to(state.ball.pos)
