@@ -147,9 +147,10 @@ func generate(id: String, seed: int, role: String, level_index: int) -> Dictiona
 		var attack := m.brains[child.team]
 		attack.runner_id = child.id
 		attack.runner_until = state.clock + float(plays[play].duration)
-		child.run_kind = play
-		child.run_origin = child.pos
-		child.run_start = state.clock
+		if play == "overlap":
+			var offset := Vector2(-sign * float(plays.overlap.start_depth), flank * float(plays.overlap.outside))
+			child.pos = engine.clamp_to_pitch(carrier.pos + offset, 0.8)
+		child.begin_run(play, carrier, carrier.pos, state.clock)
 	elif play == "press_pair":
 		m.brains[child.team].presser_id = child.id
 	m._separate()

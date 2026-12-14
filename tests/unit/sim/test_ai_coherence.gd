@@ -235,3 +235,49 @@ func test_team_play_six_minutes() -> void:
 		var rate := float(good) / maxi(1, attempted)
 		note("opponent level %d: %d/%d" % [level, good, attempted])
 		assert_true(absf(rate - (0.65 if level == 0 else 0.80)) < 0.1, "level pass accuracy")
+
+
+func test_run_has_to_be_made_before_the_pass_counts() -> void:
+	var m := MatchManager.new()
+	m.setup(7, "", Difficulty.load_default().sim_config(2))
+	for team in 2:
+		var mates := m.state.outfield(team)
+		var pivot := mates[0]
+		var runner := mates[1]
+		var forward := Vector2(m.state.attack_sign(team), 0.0)
+		pivot.pos = Vector2(0, 5)
+		runner.pos = pivot.pos - forward * 2.0
+		runner.begin_run("overlap", pivot, pivot.pos, m.state.clock)
+		runner.pos += forward * 4.0
+		assert_false(runner.completed_run(pivot, m.state), "inside is not an overlap")
+		runner.pos.y += 1.0
+		assert_true(runner.completed_run(pivot, m.state), "passed the winger on the outside")
+		assert_false(runner.completed_run(mates[2], m.state), "wrong pivot")
+		runner.begin_run("double_run", pivot, pivot.pos, m.state.clock)
+		runner.pos += forward
+		assert_false(runner.completed_run(pivot, m.state), "a straight run is not a double run")
+		runner.run_retreat = 1.0
+		assert_true(runner.completed_run(pivot, m.state), "retreat then advance")
+		m.state.clock += 5.0
+		assert_false(runner.completed_run(pivot, m.state), "expired calls cannot earn praise")
+
+
+func test_pass_in_flight_prepares_one_runner_and_replays() -> void:
+	var m := MatchManager.new()
+	m.setup(21, "", Difficulty.load_default().sim_config(2))
+	var mates := m.state.outfield(0)
+	var winger := mates[1]
+	winger.pos = Vector2(0, -5)
+	mates[0].pos = Vector2(-2, -6)
+	m.state.restart = {}
+	m.state.pending_pass = {"from": mates[2].id, "team": 0, "target_id": winger.id, "point": winger.pos, "time": m.state.clock}
+	m.state.ball.place(Vector2(-4, 0))
+	m.state.ball.kick(m.state.ball.pos.direction_to(winger.pos), 8.0)
+	m.brains[0].assign()
+	assert_eq(mates[0].run_kind, "overlap", "prepare the run during the pass")
+	assert_eq(m.state.events_of("run_started").size(), 1, "one runner")
+	assert_eq(m.state.events_of("combination").size(), 0, "no credit before control")
+	var restored := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	m.run_seconds(6.0)
+	restored.run_seconds(6.0)
+	assert_eq(m.state.state_hash(), restored.state.state_hash(), "replay an active run")

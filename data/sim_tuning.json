@@ -151,7 +151,7 @@
     "scan_seconds": 1.6,
     "fatigue_seconds": 480,
     "wait": 0.42,
-    "pass_error": [0.145, 0.14, 0.135, 0.13, 0.125],
+    "pass_error": [0.137, 0.136, 0.135, 0.13, 0.125],
     "heavy_touch": [0.065, 0.055, 0.045, 0.035, 0.025],
     "chase": [
       0.17,
@@ -160,6 +160,9 @@
       0.01,
       0
     ],
+    "run_wait": 1.12,
+    "run_pressure": 0.60,
+    "run_safe": 0.46,
     "plays": {
       "wall": {
         "roles": [
@@ -193,20 +196,28 @@
           "wing",
           "runner"
         ],
-        "width": 4,
+        "width": 2.8,
         "forward": 4,
-        "lateral": 2.3,
-        "duration": 2.3
+        "lateral": 3.2,
+        "duration": 3.6,
+        "max_gap": 8.5,
+        "start_depth": 4.25,
+        "outside": 0.65,
+        "bonus": 0.85
       },
       "double_run": {
         "roles": [
           "pivot",
           "runner"
         ],
-        "back": 2,
+        "back": 1.35,
         "forward": 4,
-        "turn": 0.65,
-        "duration": 2.4
+        "turn": 0.54,
+        "duration": 3.8,
+        "max_gap": 10.0,
+        "min_retreat": 0.55,
+        "min_gain": 0.7,
+        "bonus": 1.15
       },
       "press_pair": {
         "roles": [

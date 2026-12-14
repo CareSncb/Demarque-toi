@@ -95,6 +95,11 @@ func step(dt: float) -> void:
 	_think(dt)
 	for p in state.players:
 		p.steer(dt, cfg)
+		if p.run_kind == "double_run":
+			p.run_retreat = maxf(p.run_retreat, (p.run_origin.x - p.pos.x) * state.attack_sign(p.team))
+			var turn := float(cfg.tuning.team_play.plays.double_run.turn)
+			if p.job == "run" and state.clock - p.run_start < turn:
+				p.think_timer = minf(p.think_timer, turn - (state.clock - p.run_start))
 	_separate()
 	_keep_in_bounds()
 	if state.in_play():
@@ -402,12 +407,12 @@ func _link_play(p: SimPlayer) -> void:
 	var plays: Dictionary = cfg.tuning.team_play.plays
 	var kind := ""
 	var first := state.player(passer.assisted_by)
-	if first != null and float(state.pending_pass.time) - passer.received_at <= float(plays.wall.window) and p == first:
+	if p.completed_run(passer, state):
+		kind = p.run_kind
+	elif first != null and float(state.pending_pass.time) - passer.received_at <= float(plays.wall.window) and p == first:
 		kind = "wall"
 	elif passer.pos.y * p.pos.y < 0 and minf(absf(passer.pos.y), absf(p.pos.y)) >= float(plays.switch_play.width):
 		kind = "switch_play"
-	elif p.run_kind != "" and state.clock - p.run_start <= float(plays[p.run_kind].duration) and (p.pos.x - p.run_origin.x) * state.attack_sign(p.team) > 1.0:
-		kind = p.run_kind
 	elif first != null and first != p and float(state.pending_pass.time) - passer.received_at <= float(plays.third.window) and (p.pos.x - passer.pos.x) * state.attack_sign(p.team) >= float(plays.third.forward):
 		kind = "third"
 	if kind != "":

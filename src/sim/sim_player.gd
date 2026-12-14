@@ -11,7 +11,56 @@ var received_at := -100.0
 var run_kind := ""
 var run_start := -100.0
 var run_origin := Vector2.ZERO
+var run_pivot := -1
+var run_base := Vector2.ZERO
+var run_retreat := 0.0
 var press_logged := -100.0
+
+
+func begin_run(kind: String, pivot: SimPlayer, base: Vector2, clock: float) -> void:
+	run_kind = kind
+	run_start = clock
+	run_origin = pos
+	run_base = base
+	run_pivot = pivot.id
+	run_retreat = 0.0
+	think_timer = 0.0
+
+
+func route_target(state: MatchState) -> Vector2:
+	var play: Dictionary = state.cfg.tuning.team_play.plays[run_kind]
+	var forward := state.attack_sign(team)
+	if run_kind == "overlap":
+		return run_base + Vector2(forward * float(play.forward), signf(run_base.y) * float(play.lateral))
+	var back := state.clock - run_start < float(play.turn)
+	return run_origin + Vector2(forward * (-float(play.back) if back else float(play.forward)), 0.0)
+
+
+func run_ready(pivot: SimPlayer, state: MatchState) -> bool:
+	if run_kind == "" or run_pivot != pivot.id:
+		return false
+	var play: Dictionary = state.cfg.tuning.team_play.plays[run_kind]
+	if state.clock - run_start > float(play.duration):
+		return false
+	if run_kind == "double_run":
+		var advancing := vel.x * state.attack_sign(team) > 0.0
+		var beyond := (pos.x - run_origin.x) * state.attack_sign(team) >= float(play.min_gain)
+		return run_retreat >= float(play.min_retreat) and (advancing or beyond)
+	return (pos.y - run_base.y) * signf(run_base.y) >= float(play.outside)
+
+
+func lead_on_route(state: MatchState, travel: float) -> Vector2:
+	var endpoint := route_target(state)
+	return pos.move_toward(endpoint, max_speed * travel)
+
+
+func completed_run(pivot: SimPlayer, state: MatchState) -> bool:
+	if not run_ready(pivot, state):
+		return false
+	var forward := state.attack_sign(team)
+	if run_kind == "overlap":
+		return (pos.x - run_base.x) * forward > 0.0 and (run_origin.x - run_base.x) * forward <= 0.0
+	return (pos.x - run_origin.x) * forward >= float(state.cfg.tuning.team_play.plays.double_run.min_gain)
 
 
 func sees(point: Vector2, clock: float, book: Dictionary) -> bool:

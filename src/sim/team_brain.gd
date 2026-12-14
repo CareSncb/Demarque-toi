@@ -75,7 +75,12 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 	presser_id = -1
 	carrier.job = "carry"
 	carrier.mark_id = -1
+	var previous := state.player(runner_id)
+	if previous != null and previous.run_kind != "" and previous.run_pivot != carrier.id:
+		previous.run_kind = ""
+		runner_id = -1
 	if runner_id >= 0 and (state.clock > runner_until or runner_id == carrier.id):
+		previous.run_kind = ""
 		runner_id = -1
 	if runner_id < 0:
 		var best_gain := cfg.t("run_margin")
@@ -97,14 +102,49 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 			continue
 		m.mark_id = -1
 		m.job = "run" if m.id == runner_id else "support"
-		if not m.traits.is_empty() and m.job == "run" and (m.run_kind == "" or state.clock - m.run_start > cfg.t("run_duration")):
-			var plays: Dictionary = cfg.tuning.team_play.plays
-			m.run_kind = "overlap" if absf(carrier.pos.y) >= float(plays.overlap.width) and m.pos.y * carrier.pos.y >= 0 else "double_run"
-			m.run_start = state.clock
-			m.run_origin = m.pos
+
+
+## Start moving while the first pass travels. Keep one runner on a fixed route.
+func _prepare_run(pivot: SimPlayer, mates: Array[SimPlayer], base: Vector2) -> void:
+	if pivot == null or pivot.is_keeper or pivot.traits.is_empty():
+		return
+	var current := state.player(runner_id)
+	if current != null and current.run_kind != "" and state.clock < runner_until and (current == pivot or current.run_pivot == pivot.id):
+		return
+	var plays: Dictionary = cfg.tuning.team_play.plays
+	var chosen: SimPlayer = null
+	var kind := ""
+	var best := INF
+	var forward := state.attack_sign(team)
+	if base.x * forward > cfg.half_length - float(plays.overlap.forward):
+		return
+	for mate in mates:
+		if mate == pivot:
+			continue
+		var gap := mate.pos.distance_to(base)
+		var ahead := (mate.pos.x - base.x) * forward
+		var wing := absf(base.y) >= float(plays.overlap.width) and absf(base.y) + float(plays.overlap.outside) < cfg.half_width - 0.8
+		if wing and mate.pos.y * base.y > 0.0 and ahead <= 0.0 and ahead >= -float(plays.overlap.start_depth) and gap <= float(plays.overlap.max_gap):
+			chosen = mate
+			kind = "overlap"
+			break
+		if mate.role != "DEF" and gap < best and gap <= float(plays.double_run.max_gap) and ahead >= 0.0 and mate.pos.x * forward + float(plays.double_run.forward) < cfg.half_length:
+			chosen = mate
+			kind = "double_run"
+			best = gap
+	if chosen == null:
+		return
+	if current != null and current != chosen:
+		current.run_kind = ""
+	chosen.begin_run(kind, pivot, base, state.clock)
+	state.log_event("run_started", team, chosen.id, {"kind": kind, "pivot": pivot.id})
+	runner_id = chosen.id
+	runner_until = state.clock + float(plays[kind].duration)
 
 
 func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
+	for m in mates:
+		m.run_kind = ""
 	runner_id = -1
 	var goal := state.own_goal(team)
 	var goal_side := carrier.pos + (goal - carrier.pos).normalized() * cfg.t("press_distance")
@@ -172,6 +212,8 @@ func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 	var chaser: SimPlayer = null
 	var best_time := INF
 	var target_id: int = int(state.pending_pass.get("target_id", -1)) if state.pending_pass.get("team", -1) == team else -1
+	if target_id >= 0 and state.clock - float(state.pending_pass.time) <= cfg.t("assign_interval"):
+		_prepare_run(state.player(target_id), mates, state.pending_pass.point)
 	for m in candidates:
 		var time: float = engine.intercept(m)["time"]
 		if m.id == target_id:
@@ -184,6 +226,8 @@ func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 		m.mark_id = -1
 		if m == chaser:
 			m.job = "receive" if m.id == target_id else "chase"
+		elif m.id == runner_id and m.run_kind != "" and m.run_pivot == target_id and state.clock < runner_until:
+			m.job = "run"
 		else:
 			m.job = "support" if others_phase == "attack" else "shape"
 	if chaser != null and chaser.is_keeper:

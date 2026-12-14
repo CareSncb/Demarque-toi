@@ -6,7 +6,7 @@ extends Node
 ##   [--tab=report|maps|errors|matches|code --open=<n> --scroll=<px>] (parent, no PIN asked: that tab;
 ##      open its n-th error or match; --replay3d=1: its 3D replay) ; [--pin_try=<code> --tries=<n>] (pin: type it n times)
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
-##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
+##      [--until=<event> --pattern=<kind> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
 ##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
@@ -409,6 +409,8 @@ func _capture() -> void:
 			if found_at < 0.0:
 				var events := match_screen.manager.state.events
 				for k in range(start, events.size()):
+					if _args.has("pattern") and events[k].get("kind", "") != _args.pattern:
+						continue
 					if events[k]["type"] == wanted:
 						found_at = float(events[k]["t"])
 						print("found ", wanted, " at ", found_at, " ", events[k])

@@ -93,13 +93,7 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 				var play: Dictionary = cfg.tuning.team_play.plays[p.run_kind]
 				var age := state.clock - p.run_start
 				if age < float(play.duration):
-					var dest := p.run_origin
-					var forward := state.attack_sign(p.team)
-					if p.run_kind == "overlap":
-						dest = state.ball.pos + Vector2(forward * float(play.forward), signf(state.ball.pos.y) * float(play.lateral))
-					else:
-						dest.x += forward * (-float(play.back) if age < float(play.turn) else float(play.forward))
-					return {"point": engine.clamp_to_pitch(dest, 0.8), "sprint": true}
+					return {"point": engine.clamp_to_pitch(p.route_target(state), 0.8), "sprint": true}
 			var run := engine.run_point(p, state.ball.pos)
 			return {"point": run.get("point", engine.anchor(p, "attack")), "sprint": true}
 		"press":
@@ -219,6 +213,14 @@ func _carry(p: SimPlayer) -> void:
 		p.target = p.pos
 		p.desired_speed = 0.0
 		return
+	if not p.traits.is_empty() and not p.is_keeper and not p.must_pass and state.clock - p.received_at < float(cfg.tuning.team_play.run_wait) and engine.pressure_on(p) < float(cfg.tuning.team_play.run_pressure):
+		for mate in state.teammates(p):
+			if mate.run_pivot == p.id and mate.job == "run" and mate.run_kind != "" and not mate.completed_run(p, state):
+				p.target = p.pos
+				p.desired_speed = 0.0
+				p.facing = p.pos.direction_to(mate.pos)
+				p.think_timer = minf(p.think_timer, cfg.t("assign_interval"))
+				return
 	decide_on_ball(p)
 
 
@@ -254,11 +256,14 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 	# Passes.
 	for mate in state.teammates(p):
 		var dist := p.pos.distance_to(mate.pos)
-		if dist < 3.0 or dist > 24.0:
+		var breaking := mate.run_ready(p, state)
+		if (dist < 3.0 and not breaking) or dist > 24.0:
 			continue
 		if not p.traits.is_empty() and not p.must_pass and not p.sees(mate.pos, state.clock, cfg.tuning.team_play):
 			continue
 		var lead := mate.pos + mate.vel * 0.5
+		if breaking:
+			lead = engine.clamp_to_pitch(mate.lead_on_route(state, dist / engine.pass_speed_for(dist)), 0.5)
 		var safety := engine.lane_safety(p.pos, lead, team, engine.pass_speed_for(dist))
 		var free := engine.free_at(mate, lead)
 		var success := safety * free
@@ -267,7 +272,9 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 		if not p.traits.is_empty() and not mate.is_keeper:
 			var plays: Dictionary = cfg.tuning.team_play.plays
 			var bonus := 0.0
-			if p.assisted_by == mate.id and state.clock - p.received_at < float(plays.wall.window):
+			if breaking and safety >= float(cfg.tuning.team_play.run_safe):
+				bonus = float(plays[mate.run_kind].bonus)
+			elif p.assisted_by == mate.id and state.clock - p.received_at < float(plays.wall.window):
 				bonus = float(plays.wall.bonus)
 			elif p.pos.y * mate.pos.y < 0 and minf(absf(p.pos.y), absf(mate.pos.y)) >= float(plays.switch_play.width):
 				bonus = float(plays.switch_play.bonus)

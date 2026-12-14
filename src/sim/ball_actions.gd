@@ -35,7 +35,8 @@ func pass_to(p: SimPlayer, receiver: SimPlayer) -> bool:
 	var speed := engine.pass_speed_for(p.pos.distance_to(lead))
 	for _i in 2:
 		var travel := p.pos.distance_to(lead) / speed
-		lead = engine.clamp_to_pitch(receiver.pos + receiver.vel * travel, 0.5)
+		var projected := receiver.lead_on_route(state, travel) if receiver.run_ready(p, state) else receiver.pos + receiver.vel * travel
+		lead = engine.clamp_to_pitch(projected, 0.5)
 		speed = engine.pass_speed_for(p.pos.distance_to(lead))
 	_send(p, lead, speed, receiver.id)
 	return true
