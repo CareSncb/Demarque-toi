@@ -964,7 +964,7 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var from: Vector2 = before["pos"][p.id]
 	var kick := p.action in ["pass", "shot"]
 	var dir := s.ball.vel.normalized() if kick else (Vector2(start.x, start.z) - from).normalized()
-	if dir.is_zero_approx() or not (kick or p.action == "control"):
+	if dir.is_zero_approx() or not (kick or p.action in ["control", "tackle"]):
 		dir = p.facing
 	var target: Vector2 = s.pending_pass.get("point", s.opp_goal(p.team))
 	var space := int(s.pending_pass.get("target_id", 0)) == -1
@@ -1058,7 +1058,7 @@ func _update_hud() -> void:
 	if me != null:
 		var has_ball := state.carrier_id == me.id
 		var c := state.carrier()
-		var can_tackle := c != null and c.team != me.team and c.pos.distance_to(me.pos) < manager.cfg.t("tackle_range") + 1.5
+		var can_tackle := manager.can_challenge(me)
 		var skill := ""
 		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
 			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"

@@ -314,3 +314,42 @@ func test_duel_selects_a_move_and_keeps_the_ball_close() -> void:
 				game._guide_ball(child, dt)
 			assert_true(p.pos.distance_to(m.state.ball.pos) <= m.cfg.t("touch_reach"), "controlled through the move")
 			assert_eq(m.state.ball.pos, other.state.ball.pos, "same path in replay")
+
+
+func test_counterpress_after_loose_ball() -> void:
+	var m := MatchManager.new()
+	m.setup(7, "FWD", Difficulty.load_default().sim_config(0), "manual")
+	var p := m.human()
+	var c := m.state.players[6]
+	var dt := m.cfg.t("fixed_dt")
+	m.state.restart = {}
+	m.state.carrier_id = -1
+	p.pos = Vector2.ZERO
+	m.state.ball.place(Vector2.RIGHT * 1.5)
+	m.controller.recovery = 0.8
+	m.controller.request_tackle()
+	m._drive_human(p, dt)
+	assert_true(p.desired_speed > 0.0, "approach loose ball during feint recovery")
+	var copy := MatchSnapshot.restore(MatchSnapshot.capture(m))
+	for game: MatchManager in [m, copy]:
+		var child := game.human()
+		var rival := game.state.players[c.id]
+		game.state.carrier_id = rival.id
+		rival.pos = Vector2.RIGHT * 1.5
+		game._drive_human(child, dt)
+		game._tackles()
+		assert_eq(child.tackle_cooldown, 0.0, "no remote tackle")
+		rival.pos = Vector2.RIGHT
+		game._drive_human(child, dt)
+		game._tackles()
+		assert_eq(child.action, "tackle", "press survives possession change")
+		assert_true(not game.can_challenge(child), "cooldown")
+	p.tackle_cooldown = 0.0
+	m.state.carrier_id = c.id
+	m.controller.request_tackle()
+	m._drive_human(p, dt)
+	m.state.clock += 1.0
+	m._drive_human(p, dt)
+	assert_true(not p.wants_tackle, "no delayed challenge")
+	m.state.carrier_id = p.id
+	assert_true(not m.can_challenge(p), "no tackle in possession")

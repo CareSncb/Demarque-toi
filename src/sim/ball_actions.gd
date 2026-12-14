@@ -127,6 +127,7 @@ func dribble_touch(p: SimPlayer, direction: Vector2) -> void:
 func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 	defender.tackle_cooldown = cfg.t("tackle_cooldown")
 	defender.wants_tackle = false
+	defender.challenge_until = -1.0
 	var shielding := carrier.dribble_dir.length() < 0.1
 	var chance := cfg.t("tackle_base") + (1.0 - carrier.skill) * 0.3 + (defender.skill - 0.5) * 0.2
 	if shielding:
@@ -146,7 +147,7 @@ func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 		state.log_event("tackle_won", defender.team, defender.id, {"against": carrier.id})
 		return true
 	defender.stun = cfg.t("beaten_stun")
-	defender.set_action("beaten", state.clock)
+	defender.set_action("tackle" if defender.is_human else "beaten", state.clock)
 	# Keep a move already started by the child through the missed challenge.
 	if carrier.action not in ["stepover", "elastico", "cutback", "roulette", "shield"] or state.clock - carrier.action_time >= cfg.t("skill_duration"):
 		carrier.skill_side = -1.0 if carrier.facing.cross(defender.pos - carrier.pos) > 0.0 else 1.0

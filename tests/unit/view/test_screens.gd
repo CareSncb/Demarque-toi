@@ -151,6 +151,9 @@ func test_boot_meets_the_ball_on_the_contact_frame() -> void:
 func test_skill_button_leaves_shoot_and_pass_available() -> void:
 	var controls := TouchControls.new()
 	tree.root.add_child(controls)
+	controls.show_buttons(false, true)
+	var tackle := controls._buttons["tackle"] as Button
+	assert_true(tackle.visible and tackle.action_mode == BaseButton.ACTION_MODE_BUTTON_PRESS, "challenge on press")
 	for skill: String in ["shield", "feint"]:
 		controls.show_buttons(true, false, skill)
 		controls._process(0.016)

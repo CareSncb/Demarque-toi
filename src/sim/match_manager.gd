@@ -169,6 +169,16 @@ func nearest_threat(p: SimPlayer) -> SimPlayer:
 	return nearest
 
 
+func can_challenge(p: SimPlayer) -> bool:
+	if not state.in_play() or not cfg.flag("standing_tackles") or p.tackle_cooldown > 0.0:
+		return false
+	var c := state.carrier()
+	if c != null and c.team == p.team:
+		return false
+	var point := state.ball.pos if c == null else c.pos
+	return p.pos.distance_to(point) <= cfg.t("tackle_approach")
+
+
 func _drive_human(p: SimPlayer, dt: float) -> void:
 	var move := controller.move
 	var strength := move.length()
@@ -228,10 +238,23 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			actions.pass_to_point(p, target_point)
 	if controller.take_shot() and state.carrier_id == p.id:
 		actions.shoot(p, engine.shot_quality(p.pos, p.team)["aim"])
-	if controller.take_tackle():
+	# A press can precede the opponent's first touch. Only commit within reach.
+	p.wants_tackle = false
+	var pressed := controller.take_tackle()
+	if not can_challenge(p):
+		p.challenge_until = -1.0
+		return
+	if pressed:
+		p.challenge_until = state.clock + cfg.t("tackle_buffer")
+	if p.challenge_until > state.clock:
 		var c := state.carrier()
-		if c != null and c.team != p.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range") and p.tackle_cooldown <= 0.0:
-			p.wants_tackle = true
+		var challenge_target := state.ball.pos if c == null else c.pos
+		if strength < 0.2 or heading.dot(p.pos.direction_to(challenge_target)) >= 0.0:
+			p.target = challenge_target
+			p.desired_speed = p.max_speed
+			p.wants_tackle = c != null
+		else:
+			p.challenge_until = -1.0
 
 
 func _separate() -> void:
@@ -432,7 +455,8 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 		p.set_action("save", state.clock)
 		state.log_event("save", p.team, p.id, {"parried": false})
 	else:
-		p.set_action("control", state.clock)
+		if p.action != "tackle" or state.clock - p.action_time > 0.20:
+			p.set_action("control", state.clock)
 		state.log_event("control", p.team, p.id)
 	if not state.pending_pass.is_empty():
 		var pass_team: int = state.pending_pass["team"]
@@ -526,6 +550,7 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.ball.place(spot)
 	for member in state.players:
 		member.call_until = -1.0
+		member.challenge_until = -1.0
 		member.settle_until = -1.0
 		member.assisted_by = -1
 		member.run_kind = ""

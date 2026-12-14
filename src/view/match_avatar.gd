@@ -77,8 +77,7 @@ func update_actions(view_time: float) -> void:
 		if view_time >= float(plan["start"]):
 			if view_time < float(plan["start"]) + float(plan["duration"]):
 				gesture = plan
-				if gesture.has("move"):
-					pose.reset()
+				pose.reset()
 				rig.sample_gesture(plan, view_time - float(plan["start"]))
 				var expression := String({"celebrate":"joy", "dejected":"sad", "shot":"fierce"}.get(plan["action"], "focused"))
 				if rig.expression != expression:
@@ -107,6 +106,8 @@ func animate(ball: Vector3) -> void:
 	elif gesture.has("move"):
 		var progress := clampf((_time - float(gesture.start)) / float(gesture.duration), 0.0, 1.0)
 		pose.duel(gesture.move, float(gesture.get("side", 1.0)), progress, ball)
+	elif gesture.action == "tackle":
+		pose.challenge(gesture, _time - float(gesture.contact_at), ball)
 	elif gesture["variant"] != "":
 		pose.strike(gesture, _time - float(gesture["contact_at"]))
 

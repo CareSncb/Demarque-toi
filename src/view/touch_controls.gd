@@ -68,6 +68,8 @@ func _make_button(kind: String) -> Button:
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_font_size_override("font_size", 18 if ScreenOrientation.handheld() else 24)
 	button.add_theme_color_override("font_color", Color.WHITE)
+	if kind == "tackle":
+		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	button.pressed.connect(_on_button.bind(kind))
 	add_child(button)
 	return button

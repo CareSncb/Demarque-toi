@@ -112,6 +112,7 @@ var stun := 0.0
 var hold_timer := 0.0
 ## Set by the AI when it wants to try a standing tackle this tick.
 var wants_tackle := false
+var challenge_until := -1.0
 ## A restart taker that must pass (goal kick, corner).
 var must_pass := false
 

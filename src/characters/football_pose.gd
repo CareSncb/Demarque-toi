@@ -54,7 +54,7 @@ func _aim(i: int, child: int, target: Vector3, weight: float) -> void:
 	_place(i, pose, weight)
 
 
-func _leg(side: String, toe: Vector3, yaw: float, weight: float) -> void:
+func _leg(side: String, toe: Vector3, yaw: float, weight: float, pitch := 0.0) -> void:
 	var hip := int(bones["thigh_" + side])
 	var knee := int(bones["calf_" + side])
 	var ankle := int(bones["foot_" + side])
@@ -62,7 +62,7 @@ func _leg(side: String, toe: Vector3, yaw: float, weight: float) -> void:
 	var root := sk.get_bone_global_pose(hip).origin
 	var length_a := sk.get_bone_rest(knee).origin.length()
 	var length_b := sk.get_bone_rest(ankle).origin.length()
-	var sole := Basis(Vector3.UP, yaw) * sk.get_bone_global_rest(ankle).basis
+	var sole := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * sk.get_bone_global_rest(ankle).basis
 	var target := toe - sole * sk.get_bone_rest(tip).origin
 	var axis := root.direction_to(target)
 	var d := clampf(root.distance_to(target), absf(length_a - length_b) + 0.001, length_a + length_b - 0.001)
@@ -96,7 +96,9 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 		var reach := minf(GameData.view("max_step_reach"), speed * hold / (2.0 * hz * sk.global_basis.y.length()))
 		var travel := Vector3(-direction.x, 0, direction.y) * reach
 		var toe := Vector3(offset, 0.017, 0.045)
+		var roll := 0.0
 		if t < hold:
+			roll = 0.42 * smoothstep(0.65, 1.0, t / hold)
 			if not _plants.has(side):
 				_plants[side] = sk.to_global(toe + travel * (1.0 - 2.0 * t / hold))
 			toe = sk.to_local(_plants[side])
@@ -107,8 +109,46 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 				_plants.erase(side)
 			start = start.lerp(toe - travel, smoothstep(0.0, 0.22, u))
 			toe = start.lerp(toe + travel, smoothstep(0.0, 1.0, u))
-			toe.y += sin(PI * u) * lerpf(0.09, 0.30, minf(speed / 5.0, 1.0))
-		_leg(side, toe, 0.0, amount)
+			# Heel rises first, then the knee drives forward and the sole flattens.
+			var run := minf(speed / 5.0, 1.0)
+			roll = 0.42 * (1.0 - smoothstep(0.16, 0.77, u)) + run * 0.43 * sin(PI * minf(u * 1.6, 1.0))
+			toe.y += sin(PI * u) * lerpf(0.09, 0.32, run) * (1.0 + 0.32 * cos(PI * u))
+		_leg(side, toe, 0.0, amount, roll * amount)
+
+
+# Anchor once in pitch coordinates. Let the heel rise as the hips pass over it.
+func _brace(side: String, origin: Vector3, weight: float, roll: float) -> void:
+	if weight <= 0.0:
+		_plants.erase("brace")
+		return
+	if not _plants.has("brace"):
+		_plants["brace"] = sk.to_global(origin)
+	var fixed := sk.to_local(_plants["brace"])
+	_leg(side, fixed, 0.0, weight, roll)
+
+
+func challenge(plan: Dictionary, elapsed: float, ball: Vector3) -> void:
+	var side := 1.0 if plan.foot == "left" else -1.0
+	var load_up := smoothstep(-0.15, -0.035, elapsed)
+	var release := smoothstep(0.04, 0.32, elapsed)
+	var weight := load_up * (1.0 - release)
+	var extension := smoothstep(-0.115, 0.0, elapsed) * (1.0 - release)
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin = Vector3(-side * 0.07, 0.78 - 0.09 * extension, 0.10 * extension)
+	_place(pelvis, hips, weight)
+	_turn("spine_01", Vector3.RIGHT, 0.32, weight)
+	_turn("spine_02", Vector3.UP, -side * 0.31, weight)
+	_turn("Head", Vector3.RIGHT, -0.22, weight)
+	# Stop tracking at impact so a deflected ball never pulls the leg backwards.
+	if elapsed <= 0.0 or not _plants.has("poke"):
+		var local := sk.to_local(ball)
+		var reach := clampf(local.z - 0.07, 0.31, 0.84)
+		_plants["poke"] = Vector3(side * clampf(side * local.x, 0.04, 0.28), 0.09, reach)
+	var toe := Vector3(side * 0.15, 0.055, 0.12).lerp(_plants["poke"], extension)
+	toe.y += 0.09 * sin(extension * PI)
+	_leg("l" if side > 0 else "r", toe, -side * 0.46, weight, -0.12 * extension)
+	_brace("r" if side > 0 else "l", Vector3(-side * 0.22, 0.025, 0.21), weight, release * 0.52)
 
 
 ## The base clip supplies the turn and steps. Align the free boot to the
@@ -162,16 +202,7 @@ func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
 	_leg("l" if side > 0 else "r", toe, yaw, weight)
 	# Plant the other foot during the sweep. Release before the next running step.
 	var brace := smoothstep(0.13, 0.29, t) * (1.0 - smoothstep(0.48, 0.68, t))
-	var support := Vector3(-side * 0.17, 0.022, 0.11)
-	if brace > 0.0:
-		if not _plants.has("brace"):
-			_plants["brace"] = sk.to_global(support + Vector3.BACK * 0.26)
-		var fixed: Vector3 = sk.to_local(_plants["brace"])
-		support.z = clampf(fixed.z, -0.32, 0.42)
-		support.x = clampf(fixed.x, support.x - 0.10, support.x + 0.10)
-		_leg(arm, support, 0.0, brace)
-	else:
-		_plants.erase("brace")
+	_brace(arm, Vector3(-side * 0.17, 0.025, 0.36), brace, 0.48 * smoothstep(0.37, 0.61, t))
 
 
 func strike(plan: Dictionary, elapsed: float) -> void:
@@ -190,11 +221,16 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 	var wind := 1.0 - smoothstep(-prepare * 0.65, 0.0, elapsed)
 	var finish := sin(PI * clampf(elapsed / follow, 0.0, 1.0))
 	if shooting:
+		# Swing through impact, peak before mid-recovery, then fold the knee.
+		var phase := clampf(elapsed / follow, 0.0, 1.0)
+		finish = sin(PI * (1.0 - pow(1.0 - phase, 1.65)))
 		var drive: bool = plan.variant == "power"
 		var curl: bool = plan.variant == "curve"
 		toe.z = float(style.reach) - wind * (1.15 if drive else 0.85) + finish * 0.26
 		toe.y = float(style.lift) + wind * 0.34 + finish * (0.58 if drive else 0.38)
 		toe.x += sign_x * (wind * 0.08 - finish * (0.48 if curl else 0.18))
+		var recover := smoothstep(0.39, 0.91, phase)
+		toe = toe.lerp(Vector3(sign_x * 0.16, 0.04, 0.32), recover)
 		_turn("Head", Vector3.RIGHT, 0.17 * wind - 0.10 * finish, factor)
 	var pelvis := int(bones["pelvis"])
 	var pose := sk.get_bone_global_pose(pelvis)
@@ -216,9 +252,28 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 			dir.y += (0.48 if counter else 0.20) * (wind + finish)
 			dir.z += (1.0 if counter else -1.0) * (wind - finish)
 		_aim(i, bones["lowerarm_" + arm], sk.get_bone_global_pose(i).origin + dir, factor)
-	_leg("l" if left else "r", toe, sign_x * float(style["open"]), factor)
+		if shooting:
+			var elbow := int(bones["lowerarm_" + arm])
+			var hand := int(bones["hand_" + arm])
+			var forearm := Vector3(outward * 0.42, -0.66 + 0.28 * finish, dir.z + 0.60)
+			_aim(elbow, hand, sk.get_bone_global_pose(elbow).origin + forearm, factor * 0.72)
+	var pitch := (0.76 * wind + 0.24 * finish) if shooting else 0.0
+	_leg("l" if left else "r", toe, sign_x * float(style["open"]), factor, pitch)
 	var support := Vector3(-sign_x * 0.17, 0.017, 0.09)
 	var window := GameData.view("plant_window")
 	support -= sk.global_basis.inverse() * Vector3(plan["velocity"].x, 0, plan["velocity"].y) * clampf(elapsed, -window, window)
-	_leg("r" if left else "l", support, 0.0, factor)
-	_plants.clear()
+	var release := smoothstep(window * 0.4, follow * 0.72, elapsed)
+	var stance := "r" if left else "l"
+	if shooting:
+		# Transfer the pivot to a recovery step before the old anchor goes out of reach.
+		if not _plants.has("brace"):
+			_plants["brace"] = sk.to_global(support)
+		var anchor := sk.to_local(_plants["brace"])
+		anchor.z = clampf(anchor.z, -0.29, 0.43)
+		anchor.x = clampf(anchor.x, -0.34, 0.34)
+		var landing := Vector3(-sign_x * 0.16, 0.024, 0.14)
+		support = anchor.lerp(landing, release)
+		support.y += 0.065 * sin(PI * release)
+		_leg(stance, support, 0.0, factor, 0.28 * sin(PI * release))
+	else:
+		_brace(stance, support, factor, release * 0.32)

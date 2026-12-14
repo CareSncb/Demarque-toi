@@ -276,6 +276,8 @@
   "keeper_hold_time": 1.0,
 
   "tackle_range": 1.1,
+  "tackle_approach": 2.6,
+  "tackle_buffer": 0.58,
   "tackle_base": 0.45,
   "tackle_cooldown": 1.6,
   "tackle_stun": 0.7,
