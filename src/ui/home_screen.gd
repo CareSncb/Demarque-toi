@@ -53,7 +53,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit)
 	_situations = GameData.read("situations.json")
 	var background := ColorRect.new()
-	background.color = Color("#1d5a2a")
+	background.color = Color("#07172e")
 	background.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 	var scroll := ScrollContainer.new()
@@ -67,72 +67,84 @@ func _ready() -> void:
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side: String in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 22)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 16)
+		margin.add_theme_constant_override("margin_" + side, 15)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	scroll.add_child(margin)
 	var wide := ScreenOrientation.handheld()
+	if not wide:
+		column.add_theme_constant_override("separation", 3)
 	var left := column
 	if wide:
 		var split := HBoxContainer.new()
-		split.add_theme_constant_override("separation", 26)
+		split.add_theme_constant_override("separation", 16)
 		margin.add_child(split)
 		left = VBoxContainer.new()
+		left.add_theme_constant_override("separation", 4)
+		left.size_flags_stretch_ratio = 0.88
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		split.add_child(left)
 		split.add_child(column)
 	else:
 		margin.add_child(column)
 
-	var title := _label(GameData.text("title"), 44, Color("#ffd23f"))
-	title.add_theme_font_override("font", load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf"))
-	left.add_child(title)
-	if not wide:
-		left.add_child(_label(GameData.text("subtitle"), 17, Color.WHITE))
+	var banner := preload("res://src/ui/kickoff_banner.gd").new()
+	banner.custom_minimum_size = Vector2(0, 152 if wide else 125)
+	left.add_child(banner)
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = GameData.text("name_placeholder")
 	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(0, 48)
+	name_edit.custom_minimum_size = Vector2(0, 40)
 	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_edit.add_theme_font_size_override("font_size", 23)
+	name_edit.add_theme_font_size_override("font_size", 18)
+	var entry := StyleBoxFlat.new()
+	entry.bg_color = Color("#132f50")
+	entry.set_corner_radius_all(8)
+	entry.set_border_width_all(1)
+	entry.border_color = Color("#3d6581")
+	entry.content_margin_left = 12.0
+	entry.content_margin_right = 12.0
+	name_edit.add_theme_stylebox_override("normal", entry)
+	name_edit.add_theme_color_override("font_placeholder_color", Color("#c1d9e8"))
 	left.add_child(name_edit)
-	left.add_child(_label(GameData.text("position_label"), 19, Color.WHITE))
+	var post := HBoxContainer.new()
+	left.add_child(post)
+	post.add_child(_label(GameData.text("position_label"), 15, Color("#b2ccdf")))
+	role_title = _label("", 17, Color("#67f8ce"))
+	role_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	role_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	post.add_child(role_title)
 	picker = PositionPicker.new()
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_child(picker)
-	picker.custom_minimum_size = Vector2(260, 204 if wide else 192)
-	role_title = _label("", 22, Color("#ffd23f"))
-	left.add_child(role_title)
-	role_job = _label("", 15, Color.WHITE)
+	picker.custom_minimum_size = Vector2(260, 166 if wide else 156)
+	role_job = _label("", 14, Color("#c8dff1"))
 	role_job.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	role_job.custom_minimum_size = Vector2(0, 44)
+	role_job.custom_minimum_size = Vector2(0, 32)
+	role_job.add_theme_constant_override("line_spacing", -2)
 	left.add_child(role_job)
-	for pair: Array in [["level", "control"], ["home", "away"]]:
+	play_button = _button(GameData.text("modes.friendly") + "    ›", Color("#d6ff42"), Color("#0c2134"), 57 if wide else 49, 28)
+	play_button.pressed.connect(_on_play)
+	column.add_child(play_button)
+	for pair: Array in [["home", "away"], ["level", "control"]]:
 		var options := HBoxContainer.new()
 		options.add_theme_constant_override("separation", 8)
 		column.add_child(options)
 		for key: String in pair:
-			var choice := _button("", Color("#103e31"), Color("#fff9d9"), 48, 15)
+			var choice := _button("", Color("#142f51"), Color("#e6f4ff"), 51, 15)
 			choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			choice.clip_text = true
-			choice.add_theme_constant_override("line_spacing", 0)
+			choice.add_theme_constant_override("line_spacing", -3)
 			choice.pressed.connect(open_list.bind(key))
 			choices[key] = choice
 			options.add_child(choice)
 	level_label = choices["level"]
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	column.add_child(top)
-	play_button = _button(GameData.text("modes.friendly"), Color("#ffd23f"), Color("#1a1a1a"), 62, 19)
-	play_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	play_button.pressed.connect(_on_play)
-	top.add_child(play_button)
-	championship_button = _button(GameData.text("league.title").to_upper(), Color("#e2453c"), Color.WHITE, 62, 19)
+	championship_button = _button(GameData.text("league.title").to_upper(), Color("#2764e9"), Color.WHITE, 49 if wide else 43, 23)
 	championship_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	championship_button.pressed.connect(func() -> void:
 		_remember()
 		championship_requested.emit(name_edit.text.strip_edges(), picker.selected))
-	top.add_child(championship_button)
+	column.add_child(championship_button)
 	# Two rows of two buttons of the same width.
 	var row: HBoxContainer
 	var entries: Array = [["learn", Color("#2f7de1")], ["train", Color("#2fbf71")],
@@ -143,7 +155,15 @@ func _ready() -> void:
 			row.add_theme_constant_override("separation", 10)
 			column.add_child(row)
 		var mode: String = entries[i][0]
-		var button := _button(GameData.text("modes.%s" % mode), entries[i][1], Color.WHITE, 56, 20)
+		var button := _button(GameData.text("modes.%s" % mode), Color("#153454"), Color.WHITE, 56 if wide else 46, 17)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_constant_override("h_separation", 12)
+		var art := preload("res://src/ui/mode_badge.gd").new()
+		art.kind = mode
+		art.accent = entries[i][1]
+		button.add_child(art)
+		for state_name: String in ["normal", "hover", "pressed"]:
+			button.get_theme_stylebox(state_name).content_margin_left = 47.0
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_on_mode.bind(mode))
 		row.add_child(button)
@@ -151,20 +171,20 @@ func _ready() -> void:
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 10)
 	column.add_child(bottom)
-	progress_button = _button(GameData.text("stats.progress"), Color("#ffffff"), Color("#14431f"), 50, 19)
+	progress_button = _button(GameData.text("stats.progress"), Color("#0c2743"), Color("#83f3db"), 43, 16)
 	progress_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	progress_button.pressed.connect(func() -> void:
 		_remember()
 		progress_requested.emit())
 	bottom.add_child(progress_button)
-	showcase_button = _button(GameData.text("trophies.title"), Color("#ffffff"), Color("#14431f"), 50, 19)
+	showcase_button = _button(GameData.text("trophies.title"), Color("#0c2743"), Color("#83f3db"), 43, 16)
 	showcase_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	showcase_button.pressed.connect(func() -> void:
 		_remember()
 		showcase_requested.emit())
 	bottom.add_child(showcase_button)
 	# For the adults: small and plain, under the child's buttons.
-	parent_button = _button(GameData.text("parent.home_button"), Color(1, 1, 1, 0.14), Color("#d8f0dc"), 38, 15)
+	parent_button = _button(GameData.text("parent.home_button"), Color("#07172e"), Color("#b8cce1"), 31, 14)
 	parent_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	parent_button.custom_minimum_size.x = 190
 	parent_button.pressed.connect(func() -> void:
@@ -198,6 +218,8 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 func _button(text: String, fill: Color, ink: Color, height: float, font_size: int) -> Button:
 	var button := Button.new()
 	button.text = text
+	if font_size >= 23:
+		button.add_theme_font_override("font", load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf"))
 	button.custom_minimum_size = Vector2(0, height)
 	button.add_theme_font_size_override("font_size", font_size)
 	button.focus_mode = Control.FOCUS_NONE
@@ -208,8 +230,15 @@ func _button(text: String, fill: Color, ink: Color, height: float, font_size: in
 			style.bg_color = fill.darkened(0.15)
 		elif state_name == "disabled":
 			style.bg_color = Color(fill, 0.35)
-		style.set_corner_radius_all(int(height / 2.0))
-		style.set_content_margin_all(8)
+		if state_name == "hover":
+			style.bg_color = fill.lightened(0.13)
+		style.set_corner_radius_all(9)
+		style.set_content_margin_all(4)
+		if height > 40.0:
+			style.border_width_bottom = 3
+			style.border_color = fill.darkened(0.26)
+			if state_name == "pressed":
+				style.border_width_bottom = 1
 		button.add_theme_stylebox_override(state_name, style)
 	for color_name: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 		button.add_theme_color_override(color_name, ink)
@@ -269,7 +298,7 @@ func _close_list() -> void:
 
 
 func _choice(key: String, value: String, title: String, chosen: bool) -> void:
-	var button := _button(("•  " if chosen else "") + title, Color("#ffd23f") if chosen else Color("#2364ad"), Color("#192c36") if chosen else Color.WHITE, 54, 18)
+	var button := _button(("•  " if chosen else "") + title, Color("#d6ff42") if chosen else Color("#164477"), Color("#192c36") if chosen else Color.WHITE, 54, 18)
 	button.pressed.connect(_pick.bind(key, value))
 	_list_box.add_child(button)
 	list_buttons.append(button)
@@ -323,7 +352,7 @@ func _on_mode(mode: String) -> void:
 
 func _build_list_layer() -> void:
 	list_layer = ColorRect.new()
-	(list_layer as ColorRect).color = Color("#14431f")
+	(list_layer as ColorRect).color = Color("#07172e")
 	list_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	list_layer.visible = false
 	add_child(list_layer)
@@ -335,7 +364,7 @@ func _build_list_layer() -> void:
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side: String in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 22)
+		margin.add_theme_constant_override("margin_" + side, 15)
 	margin.add_theme_constant_override("margin_top", 30)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	scroll.add_child(margin)
@@ -343,23 +372,27 @@ func _build_list_layer() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 12)
 	var wide := ScreenOrientation.handheld()
+	if not wide:
+		column.add_theme_constant_override("separation", 3)
 	var left := column
 	if wide:
 		var split := HBoxContainer.new()
-		split.add_theme_constant_override("separation", 26)
+		split.add_theme_constant_override("separation", 16)
 		margin.add_child(split)
 		left = VBoxContainer.new()
+		left.add_theme_constant_override("separation", 4)
+		left.size_flags_stretch_ratio = 0.88
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		split.add_child(left)
 		split.add_child(column)
 	else:
 		margin.add_child(column)
-	list_title = _label("", 30, Color("#ffd23f"))
+	list_title = _label("", 30, Color("#d6ff42"))
 	column.add_child(list_title)
 	_list_box = VBoxContainer.new()
 	_list_box.add_theme_constant_override("separation", 10)
 	column.add_child(_list_box)
-	var back := _button(GameData.text("modes.back"), Color("#ffffff"), Color("#14431f"), 56, 22)
+	var back := _button(GameData.text("modes.back"), Color("#ffffff"), Color("#07172e"), 56, 22)
 	back.pressed.connect(_close_list)
 	column.add_child(back)
 

@@ -107,6 +107,8 @@ func step(dt: float) -> void:
 				p.think_timer = minf(p.think_timer, p.reaction)
 	_think(dt)
 	for p in state.players:
+		if p.is_keeper and state.in_play():
+			_guard_goal(p)
 		p.steer(dt, cfg)
 		if p.run_kind == "double_run":
 			p.run_retreat = maxf(p.run_retreat, (p.run_origin.x - p.pos.x) * state.attack_sign(p.team))
@@ -142,6 +144,13 @@ func _think(dt: float) -> void:
 	for p in state.players:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
+		if p.dives_until > state.clock:
+			if p.is_human:
+				controller.take_tackle()
+				controller.take_shot()
+				if not p.has_gloves_on_ball:
+					controller.take_pass()
+			continue
 		if p.is_human and controller.active and p.job != "take":
 			_drive_human(p, dt)
 			continue
@@ -177,11 +186,51 @@ func nearest_threat(p: SimPlayer) -> SimPlayer:
 	return nearest
 
 
+# Read the flight once before committing. A keeper cannot redirect mid-dive.
+func _guard_goal(p: SimPlayer) -> void:
+	if p.dives_until > state.clock:
+		p.target = p.save_target
+		p.desired_speed = p.max_speed if state.clock - p.action_time < p.save_lead else 0.0
+		p.vel = p.vel.limit_length(p.desired_speed)
+		return
+	var shot := state.pending_shot
+	if shot.is_empty() or shot.team == p.team or not cfg.flag("keeper_hands_in_area"):
+		return
+	var sign := state.attack_sign(p.team)
+	var ball := state.ball
+	var speed := -ball.vel.x * sign
+	if speed < 1.0 or not state.in_own_area(p.team, p.pos):
+		return
+	var eta := (ball.pos.x - p.pos.x) * sign / speed
+	if eta < 0.0 or eta > cfg.t("keeper_commit") or state.clock - float(shot.time) < cfg.t("keeper_reflex") * (1.3 - p.skill):
+		return
+	var ghost := ball.copy()
+	var dt := cfg.t("fixed_dt")
+	for i in maxi(1, roundi(eta / dt)):
+		ghost.step(dt, cfg)
+	var gap := ghost.pos.y - p.pos.y
+	if absf(gap) < cfg.t("keeper_set_reach") * 0.74 and ghost.height < 1.15:
+		return
+	if absf(gap) > cfg.t("keeper_reach") + eta * p.max_speed or ghost.height > cfg.t("keeper_high_reach") + 0.25:
+		return
+	p.save_target = Vector2(p.pos.x, ghost.pos.y)
+	p.save_height = ghost.height
+	p.save_lead = maxf(dt, eta)
+	p.skill_side = 1.0 if gap >= 0.0 else -1.0
+	p.dives_until = state.clock + cfg.t("keeper_recovery")
+	p.facing = Vector2(sign, 0)
+	p.vel = Vector2(0, clampf(gap * 0.48 / p.save_lead, -p.max_speed, p.max_speed))
+	p.target = p.save_target
+	p.desired_speed = p.vel.length()
+	p.set_action("dive", state.clock)
+	state.log_event("dive", p.team, p.id, {"high": ghost.height > 1.0, "side": p.skill_side})
+
+
 func can_challenge(p: SimPlayer) -> bool:
 	if not state.in_play() or not cfg.flag("standing_tackles") or p.tackle_cooldown > 0.0:
 		return false
 	var c := state.carrier()
-	if c != null and c.team == p.team:
+	if c != null and (c.team == p.team or c.has_gloves_on_ball):
 		return false
 	var point := state.ball.pos if c == null else c.pos
 	return p.pos.distance_to(point) <= cfg.t("tackle_approach")
@@ -244,7 +293,7 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			actions.pass_to(p, receiver)
 		else:
 			actions.pass_to_point(p, target_point)
-	if controller.take_shot() and state.carrier_id == p.id:
+	if controller.take_shot() and state.carrier_id == p.id and not p.has_gloves_on_ball:
 		actions.shoot(p, engine.shot_quality(p.pos, p.team)["aim"])
 	# A press can precede the opponent's first touch. Only commit within reach.
 	p.wants_tackle = false
@@ -288,7 +337,7 @@ func _keep_in_bounds() -> void:
 
 func _tackles() -> void:
 	var c := state.carrier()
-	if c == null or state.clock < c.settle_until:
+	if c == null or c.has_gloves_on_ball or state.clock < c.settle_until:
 		return
 	for p in state.players:
 		if p.wants_tackle and p.team != c.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range"):
@@ -299,7 +348,7 @@ func _tackles() -> void:
 ## The carrier runs with the ball: close control when slow, small pushes ahead
 ## when running (the ball rolls free between touches and can be stolen).
 func _guided(p: SimPlayer) -> bool:
-	return p != null and p.is_human and controller.active and not p.must_pass and (
+	return p != null and not p.has_gloves_on_ball and p.is_human and controller.active and not p.must_pass and (
 		not controller.move.is_zero_approx() or controller.skill_left > 0.0)
 
 
@@ -308,6 +357,9 @@ func _carry_ball(dt: float) -> void:
 	if c == null:
 		return
 	var ball := state.ball
+	if c.has_gloves_on_ball:
+		ball.place(c.pos + c.facing * 0.33)
+		return
 	if _guided(c):
 		return
 	var dist := c.pos.distance_to(ball.pos)
@@ -378,8 +430,16 @@ func _contacts() -> void:
 		var max_height := 1.0
 		var hands := p.is_keeper and cfg.flag("keeper_hands_in_area") and state.in_own_area(p.team, p.pos)
 		if hands:
-			reach = cfg.t("keeper_reach")
-			max_height = cfg.t("keeper_high_reach")
+			reach = cfg.t("keeper_set_reach")
+			max_height = 1.52
+			if p.dives_until > state.clock:
+				var age := state.clock - p.action_time
+				var extend := smoothstep(0.0, p.save_lead, age) * (1.0 - smoothstep(p.save_lead, p.save_lead + 0.30, age))
+				if (ball.pos.y - p.pos.y) * p.skill_side >= -0.15:
+					reach = lerpf(reach, cfg.t("keeper_reach"), extend)
+					max_height = lerpf(max_height, cfg.t("keeper_high_reach"), extend)
+				if absf(ball.pos.x - p.pos.x) > 0.65:
+					continue
 		var dist := p.pos.distance_to(ball.pos)
 		if dist <= reach and ball.height <= max_height and dist < best_dist:
 			best = p
@@ -418,7 +478,13 @@ func _contacts() -> void:
 		state.last_touch_id = best.id
 		if hands and shot_on:
 			# The shot stays "pending": if the parry goes in, the shooter scored.
-			best.set_action("dive", state.clock)
+			# Push wide of goal, leaving a contested rebound in play.
+			var flank := signf(ball.pos.y - best.pos.y)
+			if flank == 0.0:
+				flank = best.skill_side if best.skill_side != 0.0 else 1.0
+			ball.vel = Vector2(state.attack_sign(best.team) * 0.65, flank).normalized() * clampf(relative * 0.42, 2.2, 7.0)
+			if best.dives_until <= state.clock:
+				best.set_action("save", state.clock)
 			state.log_event("save", best.team, best.id, {"parried": true})
 		else:
 			best.set_action("miscontrol", state.clock)
@@ -460,7 +526,13 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 			p.facing = p.dribble_dir
 			ball.pos = p.pos + p.facing * cfg.t("carry_close")
 	if saved_shot:
-		p.set_action("save", state.clock)
+		p.has_gloves_on_ball = true
+		p.must_pass = true
+		p.facing = Vector2(state.attack_sign(p.team), 0)
+		p.dribble_dir = Vector2.ZERO
+		ball.place(p.pos + p.facing * 0.33)
+		if p.dives_until <= state.clock:
+			p.set_action("save", state.clock)
 		state.log_event("save", p.team, p.id, {"parried": false})
 	else:
 		if p.action != "tackle" or state.clock - p.action_time > 0.20:
@@ -559,6 +631,8 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.carrier_id = -1
 	state.ball.place(spot)
 	for member in state.players:
+		member.has_gloves_on_ball = false
+		member.dives_until = -1.0
 		member.call_until = -1.0
 		member.challenge_until = -1.0
 		member.settle_until = -1.0

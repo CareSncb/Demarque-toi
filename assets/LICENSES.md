@@ -16,3 +16,7 @@ Le décor de club, les figurants, les fanions, le motif solaire et les effets on
 ## Duels et frappes
 
 Les gestes du lot 8 réutilisent les animations de football et les modèles Quaternius déjà présents dans le projet. Les ajustements des jambes, des appuis, des bras et du buste sont réalisés par code. Les images de démonstration sont des captures du moteur, sans ressource externe supplémentaire.
+
+## Accueil — kickoff.jpg
+
+Capture originale dans Godot 4.7.2 du terrain et des personnages du projet, en pleine frappe. Le personnage utilise la base Quaternius documentée ci-dessus. Aucun logo officiel ni photo externe.

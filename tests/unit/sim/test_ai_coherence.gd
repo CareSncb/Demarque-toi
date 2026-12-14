@@ -400,3 +400,87 @@ func test_defenders_read_moving_opponents() -> void:
 	var marker := m.state.players[2]
 	marker.mark_id = runner.id
 	assert_true(m.ai.mark_spot(marker).y > 0, "track the runner ahead of the pass")
+
+
+func test_both_keepers_commit_before_contact_and_recover() -> void:
+	for team in 2:
+		var m := MatchManager.new()
+		m.setup(7)
+		var s := m.state
+		var p := s.keeper(team)
+		var sign := s.attack_sign(team)
+		s.restart = {}
+		s.clock = 1.0
+		p.pos = s.own_goal(team) + Vector2(sign, 0)
+		s.ball.place(p.pos + Vector2(3.0 * sign, sign * 1.15))
+		s.ball.kick(Vector2(-sign, 0), 13.0, 5.7)
+		s.pending_shot = {"team": 1 - team, "from": 4, "time": 0.8}
+		m._guard_goal(p)
+		assert_eq(p.action, "dive", "committed before contact")
+		assert_true(p.save_height > 0.8 and p.save_lead > 0.1, "tracks height and timing")
+		assert_true(p.vel.y * sign > 0.0, "correct side")
+		var other := MatchSnapshot.restore(MatchSnapshot.capture(m))
+		for game: MatchManager in [m, other]:
+			game.run_seconds(1.0)
+		assert_true(p.dives_until < s.clock, "recovers")
+		assert_eq(MatchSnapshot.capture(m), MatchSnapshot.capture(other), "replay of dive")
+
+
+func test_keeper_catches_and_rolls_to_a_teammate() -> void:
+	var m := MatchManager.new()
+	m.setup(7)
+	var s := m.state
+	s.restart = {}
+	var p := s.keeper(0)
+	var mate := s.player(1)
+	mate.pos = p.pos + Vector2(6.0, 2.0)
+	s.pending_shot = {"team": 1, "from": 9, "time": 0.0}
+	m._take_control(p, true)
+	assert_true(p.has_gloves_on_ball, "secured")
+	assert_true(m.actions.pass_to(p, mate), "short release")
+	assert_eq(p.action, "roll_out", "hand distribution")
+	assert_true(not p.has_gloves_on_ball and not s.ball.is_airborne(), "rolling ball")
+
+
+func test_far_post_and_one_on_one() -> void:
+	var m := MatchManager.new()
+	m.setup(7)
+	var s := m.state
+	s.restart = {}
+	var runner := s.player(3)
+	runner.job = "run"
+	s.ball.place(s.opp_goal(0) + Vector2(-4, 5))
+	var target: Vector2 = m.ai.target_for(runner, m.brains[0], runner.pos).point
+	assert_true(target.y < 0.0, "far post")
+	var keeper := s.keeper(1)
+	s.carrier_id = runner.id
+	runner.pos = s.own_goal(1) + Vector2(-4, 0)
+	for other in s.outfield(1):
+		other.pos = Vector2.ZERO
+	var exit: Dictionary = m.ai.keeper_target(keeper)
+	assert_true(exit.sprint and exit.point.distance_to(s.own_goal(1)) > 2.0, "close the angle")
+
+
+func test_keeper_second_save_after_rebound() -> void:
+	var m := MatchManager.new()
+	m.setup(21)
+	var s := m.state
+	s.restart = {}
+	s.clock = 5.0
+	var p := s.keeper(1)
+	p.pos = s.own_goal(1) - Vector2.RIGHT
+	s.ball.place(p.pos + Vector2(-0.2, 0.1))
+	s.ball.kick(Vector2.RIGHT, 24.0)
+	s.pending_shot = {"team": 0, "from": 4, "time": 4.7}
+	s.rng.seed = 16
+	m._contacts()
+	var saves := s.events_of("save")
+	assert_true(saves.size() == 1 and saves[0].parried, "fast shot pushed away")
+	assert_true(s.ball.vel.x < 0 and absf(s.ball.vel.y) > 0, "wide rebound")
+	p.tick_timers(m.cfg.t("kick_cooldown") + 0.1)
+	s.clock += 0.5
+	s.ball.place(p.pos + Vector2(-0.25, 0.0))
+	s.ball.kick(Vector2.RIGHT, 5.0)
+	s.pending_shot = {"team": 0, "from": 4, "time": 5.4}
+	m._contacts()
+	assert_eq(s.events_of("save").size(), 2, "second attempt after recovery")

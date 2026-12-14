@@ -94,6 +94,12 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 				var age := state.clock - p.run_start
 				if age < float(play.duration):
 					return {"point": engine.clamp_to_pitch(p.route_target(state), 0.8), "sprint": true}
+			# A wide ball invites the designated runner across the far post.
+			var ball := state.ball.pos
+			var goal := state.opp_goal(p.team)
+			if absf(ball.x - goal.x) < cfg.area_depth + 2.0 and absf(ball.y) > cfg.goal_width:
+				var far := goal - Vector2(state.attack_sign(p.team) * cfg.t("box_run_depth"), signf(ball.y) * cfg.t("box_run_width"))
+				return {"point": far, "sprint": true}
 			var run := engine.run_point(p, state.ball.pos)
 			return {"point": run.get("point", engine.anchor(p, "attack")), "sprint": true}
 		"press":
@@ -107,7 +113,9 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 				return {}
 			return {"point": cover_point(p, c2), "sprint": false}
 		"mark":
-			return {"point": mark_spot(p), "sprint": false}
+			var opponent := state.player(p.mark_id)
+			var behind := opponent != null and (opponent.pos.x - p.pos.x) * state.attack_sign(p.team) < -0.4
+			return {"point": mark_spot(p), "sprint": behind}
 		"chase", "receive":
 			return {"point": engine.intercept(p)["point"], "sprint": true}
 		"keeper":
@@ -184,7 +192,18 @@ func keeper_target(p: SimPlayer) -> Dictionary:
 	var goal := state.own_goal(p.team)
 	var sign := state.attack_sign(p.team)
 	var ball := state.ball
-	var incoming := ball.vel.x * -sign > 3.0
+	var carrier := state.carrier()
+	if carrier != null and carrier.team != p.team and state.in_own_area(p.team, carrier.pos):
+		var isolated := true
+		for mate in state.outfield(p.team):
+			if mate.pos.distance_to(carrier.pos) < 1.7 and (mate.pos.x - carrier.pos.x) * sign < 0.0:
+				isolated = false
+				break
+		if isolated:
+			var attack := engine.defensive_read(carrier)
+			var step := minf(cfg.t("keeper_rush"), attack.distance_to(goal) * 0.68)
+			return {"point": goal + goal.direction_to(attack) * step, "sprint": true}
+	var incoming := carrier == null and ball.vel.x * -sign > 3.0
 	if incoming:
 		var time := (goal.x - ball.pos.x) / ball.vel.x if absf(ball.vel.x) > 0.01 else 99.0
 		var cross := ball.pos.y + ball.vel.y * time
@@ -192,7 +211,7 @@ func keeper_target(p: SimPlayer) -> Dictionary:
 			var half_goal := cfg.goal_width * 0.5
 			return {"point": Vector2(goal.x + sign * 0.4, clampf(cross, -half_goal, half_goal)), "sprint": true}
 	var to_ball := ball.pos - goal
-	var depth := clampf(to_ball.length() * 0.15, 0.6, 2.5)
+	var depth := clampf(2.5 - to_ball.length() * 0.08, 0.65, 2.0)
 	return {"point": goal + to_ball.normalized() * depth, "sprint": false}
 
 
@@ -302,6 +321,8 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			elif p.assisted_by >= 0 and state.clock - p.received_at < float(plays.third.window) and (mate.pos.x - p.pos.x) * state.attack_sign(team) >= float(plays.third.forward):
 				bonus = float(plays.third.bonus)
 			value += success * bonus * float(p.traits.risk)
+		if p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range"):
+			value += success * 0.5
 		if mate.is_keeper:
 			value -= 0.15
 		options.append({"kind": "pass", "value": value, "to": mate.id, "success": success})

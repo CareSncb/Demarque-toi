@@ -56,9 +56,10 @@ func pass_to_point(p: SimPlayer, point: Vector2) -> bool:
 
 func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided := false) -> void:
 	var dist := p.pos.distance_to(point)
+	var by_hand := p.has_gloves_on_ball and dist <= cfg.t("keeper_roll_range")
 	var lift := 0.0
 	var lane := engine.lane_safety(p.pos, point, p.team, speed)
-	if not guided and dist > cfg.t("chip_distance") and lane < 0.4:
+	if not by_hand and not guided and dist > cfg.t("chip_distance") and lane < 0.4:
 		lift = cfg.t("chip_lift")
 		speed *= 0.85
 	var spread := cfg.t("pass_error")
@@ -91,7 +92,7 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided 
 	if requested:
 		state.pending_pass["requested"] = true
 	state.pending_shot = {}
-	p.set_action("pass", state.clock)
+	p.set_action("roll_out" if by_hand else "pass", state.clock)
 	state.log_event("pass", p.team, p.id, {"to": receiver_id, "x": point.x, "y": point.y,
 		"lane": snappedf(lane, 0.01)})
 
@@ -102,7 +103,7 @@ func shoot(p: SimPlayer, aim: Vector2) -> bool:
 		return false
 	var dir := (aim - p.pos).normalized().rotated(_strike_error(p, cfg.t("shot_error")))
 	var speed := cfg.t("shot_speed") * lerpf(0.8, 1.1, p.skill)
-	var lift := state.rng.randf_range(0.0, 2.2)
+	var lift := state.rng.randf_range(0.0, cfg.t("shot_lift_max"))
 	var curl := state.rng.randf_range(-0.25, 0.25)
 	p.facing = dir
 	state.ball.kick(dir, speed, lift, curl)
@@ -157,6 +158,7 @@ func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 
 
 func _after_strike(p: SimPlayer) -> void:
+	p.has_gloves_on_ball = false
 	p.kick_cooldown = cfg.t("kick_cooldown")
 	state.carrier_id = -1
 	state.last_touch_team = p.team

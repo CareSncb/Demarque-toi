@@ -34,11 +34,11 @@ func _ready() -> void:
 
 
 ## Shows PASSE/TIR when the child has the ball, TACLE when he can tackle.
-func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "", can_call := false) -> void:
+func show_buttons(has_ball: bool, can_tackle: bool, skill: String = "", can_call := false, in_hands := false) -> void:
 	var pass_button := _buttons["pass"] as Button
 	pass_button.visible = has_ball or can_call
 	pass_button.text = GameData.text("call_ball" if can_call else "pass")
-	(_buttons["shoot"] as Button).visible = has_ball
+	(_buttons["shoot"] as Button).visible = has_ball and not in_hands
 	var action := _buttons["tackle"] as Button
 	action.visible = (can_tackle and not has_ball) or skill != ""
 	action.text = GameData.text(skill if skill != "" else "tackle")

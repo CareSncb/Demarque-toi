@@ -51,7 +51,7 @@ func role_at(point: Vector2) -> String:
 
 
 func _field_rect() -> Rect2:
-	var margin := 14.0
+	var margin := 16.0
 	return Rect2(Vector2(margin, margin), size - Vector2(margin, margin) * 2.0)
 
 
@@ -79,10 +79,10 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var field := _field_rect()
-	draw_rect(field, Color("#3f9b4a"))
+	draw_rect(field, Color("#087265"))
 	for i in 6:
 		if i % 2 == 0:
-			draw_rect(Rect2(field.position + Vector2(0, field.size.y * i / 6.0), Vector2(field.size.x, field.size.y / 6.0)), Color("#378c42"))
+			draw_rect(Rect2(field.position + Vector2(0, field.size.y * i / 6.0), Vector2(field.size.x, field.size.y / 6.0)), Color("#0a8070"))
 	var white := Color(1, 1, 1, 0.9)
 	draw_rect(field, white, false, 3.0)
 	var mid := field.position.y + field.size.y * 0.5
@@ -95,9 +95,11 @@ func _draw() -> void:
 	for role: String in SPOTS:
 		var at := spot_position(role)
 		var chosen := role == selected
-		draw_circle(at + Vector2(2, 3), 25.0, Color(0, 0, 0, 0.25))
-		draw_circle(at, 25.0, Color("#ffd23f") if chosen else Color("#2f7de1"))
-		draw_arc(at, 25.0, 0, TAU, 32, Color.WHITE, 3.0)
+		if chosen:
+			draw_circle(at, 26.0, Color("#d6ff4266"))
+		draw_circle(at + Vector2(2, 3), 20.0, Color(0, 0, 0, 0.25))
+		draw_circle(at, 20.0, Color("#d6ff42") if chosen else Color("#112f53"))
+		draw_arc(at, 20.0, 0, TAU, 32, Color.WHITE, 1.8)
 		var label := GameData.text("roles.%s.short" % role)
 		draw_string(font, at + Vector2(-25, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 50, 15,
 			Color("#1a1a1a") if chosen else Color.WHITE)

@@ -20,6 +20,7 @@ var _dt := 0.0
 var _pending: Array[Dictionary] = []
 var _busy_until := -1.0
 var _gesture_facing := Vector2.ZERO
+var _signal_weight := 0.0
 
 
 ## Builds the look of `player` in `team`'s kit.
@@ -95,14 +96,35 @@ func update_actions(view_time: float) -> void:
 		rig.set_expression("neutral")
 
 
-func animate(ball: Vector3) -> void:
+func gloves() -> Vector3:
+	var centre := (rig._bone_world("hand_l") + rig._bone_world("hand_r")) * 0.5
+	if gesture.get("action", "") == "roll_out":
+		centre = rig._bone_world("hand_r")
+	centre.y = maxf(centre.y, GameData.view("ball_radius"))
+	return centre
+
+
+func animate(ball: Vector3, defending := false, holding := false, calling := false) -> void:
 	rig.animation_tree.advance(_dt)
 	var target := ball
 	if not gesture.is_empty() and gesture.has("aim"):
 		target = gesture["aim"]
 	pose.gaze(target, _dt, _lean)
+	_signal_weight = move_toward(_signal_weight, 1.0 if calling else 0.0, _dt * 6.0)
 	if gesture.is_empty():
+		if defending and not holding:
+			pose.ready_stance(1.0 - smoothstep(0.55, 0.96, _speed / max_speed))
 		pose.stride(_local, _speed, _dt, _hz)
+		if holding:
+			pose.cradle(1.0)
+		elif _signal_weight > 0.0:
+			pose.signal_pass(_signal_weight, _time)
+	elif gesture.action == "dive":
+		pose.dive(gesture, _time, holding, ball)
+	elif gesture.action == "roll_out":
+		pose.distribute(_time - float(gesture.contact_at))
+	elif gesture.action == "save" and holding:
+		pose.cradle(1.0)
 	elif gesture.has("move"):
 		var progress := clampf((_time - float(gesture.start)) / float(gesture.duration), 0.0, 1.0)
 		pose.duel(gesture.move, float(gesture.get("side", 1.0)), progress, ball)
@@ -143,6 +165,7 @@ func clear_actions() -> void:
 	_pending.clear()
 	pose.reset()
 	_heading = Vector2.ZERO
+	_signal_weight = 0.0
 	_lean = 0.0
 	_time = -1.0
 	gesture = {}

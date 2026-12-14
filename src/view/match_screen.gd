@@ -925,10 +925,15 @@ func render(delta: float) -> void:
 		var i := avatar.sim_id
 		avatar.update_actions(view_time)
 		var watch := Vector2(ball.x, ball.z) - positions[i] if view["marking"][i] else Vector2.ZERO
+		if view.marking[i] >= 2 and velocities[i].length() > 0.4:
+			# Half-open hips: keep running while watching the passer.
+			watch = velocities[i].normalized().slerp(watch.normalized(), 0.38)
 		avatar.show_motion(positions[i], facings[i], velocities[i], watch)
-		avatar.animate(ball)
+		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3)
+		if view.hands == i:
+			displayed = avatar.gloves()
 		_shadows.set_instance_transform(i, Transform3D(Basis.IDENTITY, avatar.position + Vector3.UP * 0.012))
-		if not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
+		if view.hands == -1 and not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
 			var age := absf(view_time - float(avatar.gesture["contact_at"]))
 			if age < nearest:
 				nearest = age
@@ -1010,6 +1015,18 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var plan := animator.plan(p.action, p.action_time, variant, foot)
 	plan["facing"] = dir
 	plan["velocity"] = p.vel
+	if p.action == "dive":
+		plan.start = p.action_time
+		plan.contact_at = p.action_time + p.save_lead
+		plan.duration = manager.cfg.t("keeper_recovery")
+		plan.full_duration = plan.duration
+		plan.skip = 0.0
+		plan.facing = Vector2(s.attack_sign(p.team), 0)
+		plan.side = -p.skill_side * s.attack_sign(p.team)
+		plan.high = clampf(p.save_height / 1.65, 0.0, 1.0)
+		plan.lateral = clampf(absf(p.save_target.y - p.pos.y) / 0.95, 0.0, 1.0)
+	if p.action == "roll_out":
+		plan.facing = s.ball.vel.normalized()
 	if plan.has("move"):
 		plan["side"] = p.skill_side
 		plan["facing"] = Vector2.ZERO
@@ -1091,7 +1108,7 @@ func _update_hud() -> void:
 		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
 			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
 		var call_available := c != null and not has_ball and c.team == me.team and manager.engine.guides_pass(me)
-		controls.show_buttons(has_ball, can_tackle, skill, call_available)
+		controls.show_buttons(has_ball, can_tackle, skill, call_available, me.has_gloves_on_ball)
 		controls.clear_sightlines(camera.unproject_position(ring.position), camera.unproject_position(ball_node.position))
 
 

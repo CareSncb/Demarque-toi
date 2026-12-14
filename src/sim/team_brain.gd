@@ -216,7 +216,7 @@ func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 func _assign_loose(mates: Array[SimPlayer], keeper: SimPlayer) -> void:
 	presser_id = -1
 	var candidates: Array[SimPlayer] = mates.duplicate()
-	if keeper != null and state.in_own_area(team, state.ball.pos):
+	if keeper != null and state.pending_shot.is_empty() and state.in_own_area(team, state.ball.pos):
 		candidates.append(keeper)
 	var chaser: SimPlayer = null
 	var best_time := INF

@@ -11,6 +11,7 @@ const CLIPS := {
 	"control": {"state": "control", "clip": ""},
 	"miscontrol": {"state": "control", "clip": ""},
 	"tackle": {"state": "tackle", "clip": ""},
+	"roll_out": {"state": "save", "clip": "tech_save_catch"},
 	"save": {"state": "save", "clip": "tech_save_catch"},
 	"dive": {"state": "save", "clip": "tech_save_dive"},
 	"beaten": {"state": "react_hit", "clip": ""},

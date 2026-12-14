@@ -18,14 +18,23 @@ func record(state: MatchState) -> void:
 	var facings := PackedVector2Array()
 	for p in state.players:
 		positions.append(p.pos)
-		marking.append(1 if p.job in ["cover","mark","keeper","press"] else 0)
+		var stance := 0
+		if p.job in ["cover", "mark", "keeper", "press"]:
+			stance = 1
+		elif p.job in ["support", "run", "receive"]:
+			stance = 2
+		if p.call_until > state.clock and state.carrier_id != p.id:
+			stance = 3
+		marking.append(stance)
 		facings.append(p.facing)
+	var owner := state.carrier()
+	var hands := owner.id if owner != null and owner.has_gloves_on_ball else -1
 	var ball := Vector3(state.ball.pos.x, state.ball.height, state.ball.pos.y)
 	if state.restart.has("crossing") and not state.restart.lineup:
 		ball = state.restart.crossing
 	if not snapshots.is_empty() and state.clock < float(snapshots[-1]["t"]):
 		snapshots.clear()
-	snapshots.append({"lineup": state.restart.get("lineup", false), "carrier": state.carrier_id, "t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
+	snapshots.append({"hands": hands, "lineup": state.restart.get("lineup", false), "carrier": state.carrier_id, "t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
 	while snapshots.size() > 2 and float(snapshots[-1]["t"]) - float(snapshots[0]["t"]) > keep_seconds:
 		snapshots.pop_front()
 
@@ -70,4 +79,4 @@ func sample(t: float) -> Dictionary:
 		facings.append(facing.normalized() if facing.length() > 0.001 else fb[i])
 		velocities.append((b[i] - a[i]) / span if t1 > t0 else Vector2.ZERO)
 	var ball: Vector3 = (older["ball"] as Vector3).lerp(newer["ball"], w)
-	return {"lineup": older.get("lineup", false), "carrier": older.get("carrier", -1), "pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}
+	return {"hands": older.get("hands", -1), "lineup": older.get("lineup", false), "carrier": older.get("carrier", -1), "pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}
