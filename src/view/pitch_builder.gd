@@ -64,7 +64,7 @@ static func _environment(root: Node3D) -> void:
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = true
+	sun.shadow_enabled = GameData.quality()["sun_shadows"]
 	sun.directional_shadow_max_distance = 60.0
 	root.add_child(sun)
 
@@ -185,6 +185,7 @@ static func _trees(root: Node3D, cfg: SimConfig) -> void:
 		var tree := Node3D.new()
 		tree.position = Vector3(x, 0.0, far_z - float(i % 3) * 1.4)
 		var trunk := CylinderMesh.new()
+		trunk.radial_segments = 7
 		trunk.top_radius = 0.18
 		trunk.bottom_radius = 0.25
 		trunk.height = 2.0
@@ -194,6 +195,8 @@ static func _trees(root: Node3D, cfg: SimConfig) -> void:
 		trunk_node.position.y = 1.0
 		tree.add_child(trunk_node)
 		var crown := SphereMesh.new()
+		crown.radial_segments = 10
+		crown.rings = 5
 		var size := 1.8 + float((i * 7) % 5) * 0.25
 		crown.radius = size
 		crown.height = size * 2.2
@@ -205,3 +208,18 @@ static func _trees(root: Node3D, cfg: SimConfig) -> void:
 		root.add_child(tree)
 		x += step
 		i += 1
+
+
+static func contact_shadows(count: int) -> MultiMeshInstance3D:
+	var marks := MultiMeshInstance3D.new()
+	marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.0, 0.72)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://src/shaders/ground_contact.gdshader")
+	plane.material = mat
+	marks.multimesh = MultiMesh.new()
+	marks.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	marks.multimesh.mesh = plane
+	marks.multimesh.instance_count = count
+	return marks

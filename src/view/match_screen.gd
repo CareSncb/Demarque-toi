@@ -19,6 +19,7 @@ var camera: MatchCamera
 var controls: TouchControls
 var avatars: Array[MatchAvatar] = []
 var ball_node: MeshInstance3D
+var _shadows: MultiMesh
 var ring: MeshInstance3D
 var name_label: Label3D
 var view_time := 0.0
@@ -167,10 +168,14 @@ func _ready() -> void:
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
+	get_viewport().msaa_3d = int(GameData.quality()["msaa"]) as Viewport.MSAA
 	add_child(PitchBuilder.build(manager.cfg))
 	_build_players()
 	ball_node = PitchBuilder.ball()
 	add_child(ball_node)
+	var marks := PitchBuilder.contact_shadows(avatars.size() + 1)
+	add_child(marks)
+	_shadows = marks.multimesh
 	_build_marker()
 	marker = CoachMarker.new()
 	marker.name = "CoachMarker"
@@ -863,12 +868,25 @@ func render(delta: float) -> void:
 	var positions: PackedVector2Array = view["pos"]
 	var facings: PackedVector2Array = view["facing"]
 	var velocities: PackedVector2Array = view["vel"]
+	var ball: Vector3 = view["ball"]
+	ball.y += GameData.view("ball_radius")
+	var nearest := INF
+	var displayed := ball
 	for avatar in avatars:
 		var i := avatar.sim_id
-		avatar.show_motion(positions[i], facings[i], velocities[i])
 		avatar.update_actions(view_time)
-	var ball: Vector3 = view["ball"]
-	ball_node.position = Vector3(ball.x, ball.y + GameData.view("ball_radius"), ball.z)
+		var watch := Vector2(ball.x, ball.z) - positions[i] if view["marking"][i] else Vector2.ZERO
+		avatar.show_motion(positions[i], facings[i], velocities[i], watch)
+		avatar.animate(ball)
+		_shadows.set_instance_transform(i, Transform3D(Basis.IDENTITY, avatar.position + Vector3.UP * 0.012))
+		if not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
+			var age := absf(view_time - float(avatar.gesture["contact_at"]))
+			if age < nearest:
+				nearest = age
+				displayed = avatar.touch_ball(ball)
+	ball_node.position = displayed
+	var shadow := Vector3(displayed.x, 0.013, displayed.z)
+	_shadows.set_instance_transform(avatars.size(), Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.37), shadow))
 	var me := manager.human()
 	var human_pos := positions[me.id] if me != null else Vector2.ZERO
 	ring.position = Vector3(human_pos.x, 0.03, human_pos.y)
@@ -877,6 +895,7 @@ func render(delta: float) -> void:
 	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
 	if close_up_id >= 0:
 		var subject := positions[close_up_id]
+		name_label.visible = false
 		camera.position = Vector3(subject.x + 1.5, 2.2, subject.y + 4.5)
 		camera.look_at(Vector3(subject.x, 0.8, subject.y), Vector3.UP)
 	else:
@@ -905,14 +924,55 @@ func _play_sounds(child_velocity: Vector2, delta: float) -> void:
 		_step_timer = 0.0
 
 
+func _gesture(p: SimPlayer) -> Dictionary:
+	var s := manager.state
+	var dt := manager.cfg.t("fixed_dt")
+	var before := buffer.sample(p.action_time - dt)
+	var start: Vector3 = before["ball"]
+	var previous: Vector2 = before["facing"][p.id]
+	var from: Vector2 = before["pos"][p.id]
+	var kick := p.action in ["pass", "shot"]
+	var dir := s.ball.vel.normalized() if kick else (Vector2(start.x, start.z) - from).normalized()
+	if dir.is_zero_approx() or not (kick or p.action == "control"):
+		dir = p.facing
+	var target: Vector2 = s.pending_pass.get("point", s.opp_goal(p.team))
+	var space := int(s.pending_pass.get("target_id", 0)) == -1
+	var variant := ActionAnimator.choose(p.action, from.distance_to(target), previous.dot(dir), p.vel.length(), space)
+	if variant == "receive" and not s.events.is_empty():
+		for i in range(s.events.size() - 1, -1, -1):
+			var e := s.events[i]
+			if float(e["t"]) < s.clock - dt * 0.5:
+				break
+			if e["type"] == "interception" and e["player"] == p.id:
+				variant = "intercept"
+	var foot := ActionAnimator.kicking_foot(dir, Vector2(start.x, start.z) - from)
+	var plan := animator.plan(p.action, p.action_time, variant, foot)
+	plan["facing"] = dir
+	plan["velocity"] = p.vel
+	if variant.is_empty():
+		return plan
+	var radius := GameData.view("ball_radius")
+	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][variant]
+	var side := 1.0 if foot == "right" else -1.0
+	var scale_y := avatars[p.id].rig.skeleton.global_basis.y.length()
+	var reach := float(style["reach"]) * scale_y + radius + GameData.view("boot_contact_offset")
+	var lateral := side * scale_y * (0.17 + float(style["open"]) * 0.085)
+	var rest := p.pos + dir * reach + dir.orthogonal() * lateral
+	plan["rest"] = Vector3(rest.x, radius, rest.y)
+	plan["at_impact"] = Vector3(s.ball.pos.x, radius + s.ball.height, s.ball.pos.y)
+	plan["incoming"] = (Vector3(s.ball.pos.x, s.ball.height, s.ball.pos.y) - start) / dt
+	plan["ball_velocity"] = Vector3(s.ball.vel.x, s.ball.vz, s.ball.vel.y)
+	plan["aim"] = Vector3(target.x, 0.0, target.y) if kick else start
+	return plan
+
+
 func _collect_actions() -> void:
 	var state := manager.state
 	for p in state.players:
 		if p.action_time != _last_action_time[p.id]:
 			_last_action_time[p.id] = p.action_time
 			if ActionAnimator.has_clip(p.action):
-				var plan := animator.plan(p.action, p.action_time)
-				plan["facing"] = p.facing
+				var plan := _gesture(p)
 				avatars[p.id].queue_action(plan)
 	while _events_seen < state.events.size():
 		var e: Dictionary = state.events[_events_seen]

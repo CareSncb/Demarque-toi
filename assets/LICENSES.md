@@ -4,3 +4,7 @@
 - `data/clubs.json` — noms des clubs vérifiés sur la [liste de la Pro League](https://www.proleague.be/jpl-clubs), saison 2026–2027. Abréviations internes au jeu. Aucun logo, maillot officiel, portrait ou autre fichier graphique des clubs. Aucune licence sur les marques des clubs n’est revendiquée.
 - `production/qa/evidence/ameliorations/*.png` — captures de contrôle réalisées sur PC avec le projet Godot. Elles reprennent les éléments du jeu et leurs licences existantes, dont les corps [Quaternius CC0](characters/quaternius/License_Standard.txt). Aucun nouvel élément graphique tiers.
 - `src/view/pad_navigation.gd` et son identifiant Godot — code original du projet. Les documents de contrôle et les instructions de compilation sont rédigés pour ce projet.
+
+## Gestes et contacts au sol
+
+Les ajustements de pose et le shader de contact au sol ont été créés dans ce projet. Les captures du lot 2 montrent les ressources déjà intégrées, dont les modèles Quaternius sous CC0. Aucune nouvelle ressource tierce.

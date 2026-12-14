@@ -90,10 +90,15 @@ static func prepare(mesh: Mesh, head_height: float, arm_span: float, head_center
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	arrays[Mesh.ARRAY_NORMAL] = soften_normals(vertices, arrays[Mesh.ARRAY_NORMAL], indices, regions, head_center, head_radii)
 	var baked := ArrayMesh.new()
-	# Keep the levels of detail generated at import: players far from the match
-	# camera are drawn with a fraction of the triangles (vertices are unchanged,
-	# so the simplified index lists still fit).
-	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods_of(mesh, vertices.size()))
+	# Select the most detailed imported index list within the mobile budget.
+	var lods := lods_of(mesh, vertices.size())
+	var budget := int(GameData.quality()["body_faces"])
+	var best := 0
+	for indices_lod: PackedInt32Array in lods.values():
+		if indices_lod.size() > best and indices_lod.size() <= budget * 3:
+			arrays[Mesh.ARRAY_INDEX] = indices_lod
+			best = indices_lod.size()
+	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_cache[mesh] = baked
 	return baked
 

@@ -56,3 +56,9 @@ static func teams() -> Array[TeamData]:
 	for entry: Variant in read("teams.json").get("teams", []):
 		list.append(TeamData.from_dict(entry))
 	return list
+
+
+static func quality() -> Dictionary:
+	var config := read("view_tuning.json")
+	var profiles: Dictionary = config["quality_levels"]
+	return profiles.get(config["quality"], profiles["medium"])

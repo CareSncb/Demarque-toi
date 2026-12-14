@@ -8,6 +8,15 @@ extends Node3D
 var sim_id := -1
 var rig: MangaRig
 var max_speed := 5.0
+var pose := preload("res://src/characters/football_pose.gd").new()
+var gesture: Dictionary = {}
+var _time := -1.0
+var _speed := 0.0
+var _lean := 0.0
+var _heading := Vector2.ZERO
+var _local := Vector2.ZERO
+var _hz := 1.0
+var _dt := 0.0
 var _pending: Array[Dictionary] = []
 var _busy_until := -1.0
 var _gesture_facing := Vector2.ZERO
@@ -21,19 +30,36 @@ func setup(id: int, player: PlayerData, team: TeamData, top_speed: float) -> voi
 	rig = MangaRig.new()
 	add_child(rig)
 	rig.apply_look(player, team)
+	pose.setup(rig.skeleton)
 	rig.play_state("idle", 0.0)
 
 
 ## Places the avatar (field coordinates) and blends idle/jog/sprint by speed.
-func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2) -> void:
+func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2, watch: Vector2 = Vector2.ZERO) -> void:
 	position = Vector3(field_pos.x, 0.0, field_pos.y)
 	var look := velocity if velocity.length() > 0.4 else facing
-	if _busy_until > 0.0 and _gesture_facing.length() > 0.01:
+	if not watch.is_zero_approx() and velocity.length() < max_speed * 0.82:
+		look = watch
+	var striking := not gesture.is_empty() and not _gesture_facing.is_zero_approx()
+	if striking:
 		look = _gesture_facing
 	if look.length() > 0.01:
-		var dir := Vector3(look.x, 0.0, look.y).normalized()
-		basis = Basis.looking_at(dir, Vector3.UP).scaled(scale)
-	rig.set_locomotion(velocity.length() / maxf(max_speed, 0.1))
+		var wanted := look.normalized()
+		if _heading.is_zero_approx():
+			_heading = wanted
+		var turn := _heading.angle_to(wanted)
+		var gain := 1.0 - exp(-_dt * GameData.view("turn_response"))
+		if striking:
+			gain = maxf(gain, smoothstep(-GameData.view("kick_prepare"), -0.02, _time - float(gesture["contact_at"])))
+		_heading = _heading.rotated(turn * gain)
+		_lean = lerpf(_lean, clampf(turn * velocity.length() / max_speed, -0.22, 0.22), gain)
+		basis = Basis.looking_at(Vector3(_heading.x, 0.0, _heading.y), Vector3.UP).scaled(scale)
+	_speed = velocity.length()
+	var forward := Vector2(-basis.z.x, -basis.z.z).normalized()
+	_local = Vector2(forward.cross(velocity), forward.dot(velocity)).normalized()
+	var ratio := clampf(_speed / max_speed, 0.0, 1.0)
+	_hz = lerpf(0.82, GameData.view("gait_hz"), ratio)
+	rig.stride(_local * ratio, _hz * lerpf(1.33, 0.67, ratio))
 
 
 ## Queues an animation plan from ActionAnimator.plan() (optional "facing").
@@ -43,11 +69,18 @@ func queue_action(plan: Dictionary) -> void:
 
 ## Starts every queued action whose start time has been reached on screen.
 func update_actions(view_time: float) -> void:
+	pose.undo()
+	_dt = clampf(view_time - _time, 0.0, 0.1) if _time >= 0.0 else 0.0
+	_time = view_time
 	var still: Array[Dictionary] = []
 	for plan in _pending:
 		if view_time >= float(plan["start"]):
 			if view_time < float(plan["start"]) + float(plan["duration"]):
-				rig.play_state(String(plan["state"]), GameData.view("blend_seconds"), float(plan["duration"]), String(plan["clip"]))
+				gesture = plan
+				rig.sample_gesture(plan, view_time - float(plan["start"]))
+				var expression := String({"celebrate":"joy", "dejected":"sad", "shot":"fierce"}.get(plan["action"], "focused"))
+				if rig.expression != expression:
+					rig.set_expression(expression)
 				_busy_until = float(plan["start"]) + float(plan["duration"])
 				_gesture_facing = plan.get("facing", Vector2.ZERO)
 		else:
@@ -57,6 +90,41 @@ func update_actions(view_time: float) -> void:
 		_busy_until = -1.0
 		_gesture_facing = Vector2.ZERO
 		rig.play_state("run", 0.1)
+		gesture = {}
+		rig.set_expression("neutral")
+
+
+func animate(ball: Vector3) -> void:
+	rig.animation_tree.advance(_dt)
+	var target := ball
+	if not gesture.is_empty() and gesture.has("aim"):
+		target = gesture["aim"]
+	pose.gaze(target, _dt, _lean)
+	if gesture.is_empty():
+		pose.stride(_local, _speed, _dt, _hz)
+	elif gesture["variant"] != "":
+		pose.strike(gesture, _time - float(gesture["contact_at"]))
+
+
+func touch_ball(ball: Vector3) -> Vector3:
+	if gesture.is_empty() or gesture["variant"] == "":
+		return ball
+	var age := _time - float(gesture["contact_at"])
+	var dir := Vector3(_gesture_facing.x, 0, _gesture_facing.y)
+	var foot := rig.anchor_position(String(gesture["foot"]) + "_foot")
+	var radius := GameData.view("ball_radius")
+	var meet := foot + dir * (radius + GameData.view("boot_contact_offset"))
+	meet.y = maxf(meet.y, radius)
+	var weight := 1.0 - smoothstep(0.0, GameData.view("kick_prepare"), absf(age))
+	var departure: Vector3 = gesture["ball_velocity"] if age >= 0.0 and gesture["action"] != "control" else Vector3.ZERO
+	if age < 0.0 and gesture["action"] == "control":
+		departure = gesture["incoming"]
+	var rest: Vector3 = gesture["rest"]
+	if absf(age) < 0.045:
+		rest = rest.lerp(meet, 1.0 - smoothstep(0.0, 0.045, absf(age)))
+	if age >= 0.0 and gesture["action"] == "control":
+		return ball + (rest - gesture["at_impact"]) * weight
+	return ball.lerp(rest + departure * age, weight)
 
 
 ## True while a gesture is playing.
@@ -67,6 +135,12 @@ func is_busy() -> bool:
 ## Forgets queued and playing gestures (the shown time jumps: replay).
 func clear_actions() -> void:
 	_pending.clear()
+	pose.reset()
+	_heading = Vector2.ZERO
+	_lean = 0.0
+	_time = -1.0
+	gesture = {}
+	rig.set_expression("neutral")
 	_busy_until = -1.0
 	_gesture_facing = Vector2.ZERO
 	rig.play_state("run", 0.05)

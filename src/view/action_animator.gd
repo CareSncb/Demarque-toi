@@ -41,15 +41,45 @@ static func clip_for(action: String) -> String:
 ## Plan for an action that happened at sim time `action_time`:
 ## {state, clip, start, duration}. The clip is shortened (down to min_speedup
 ## of its length) so its contact comes no later than view_delay after start.
-func plan(action: String, action_time: float) -> Dictionary:
+func plan(action: String, action_time: float, variant: String = "", foot: String = "right") -> Dictionary:
 	var entry: Dictionary = CLIPS.get(action, {})
 	var clip := clip_for(action)
+	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"].get(variant, {})
+	if not style.is_empty():
+		clip = style["clip"]
 	var info: Dictionary = clip_info.get(clip, {"length": 0.5, "contact": 0.5})
 	var length := float(info.get("length", 0.5))
 	var contact := float(info.get("contact", 0.5))
+	if action in ["celebrate", "dejected", "beaten"]:
+		contact = 0.0
 	var duration := length
 	if contact > 0.0 and length * contact > view_delay:
 		duration = maxf(view_delay / contact, length * min_speedup)
 	var lead := duration * contact
-	return {"state": String(entry.get("state", "")), "clip": String(entry.get("clip", "")),
-		"start": action_time - lead, "duration": duration}
+	# When the clip needs more lead than the buffer contains, seek past its
+	# first frames. The remaining frames still play at the capped speed.
+	var skip := maxf(lead - view_delay, 0.0)
+	return {"state": String(entry.get("state", "")), "clip": clip, "action": action,
+		"foot": foot, "variant": variant, "contact_at": action_time, "skip": skip,
+		"start": action_time - lead + skip, "duration": duration - skip, "full_duration": duration}
+
+
+static func choose(action: String, distance: float, alignment: float, speed: float, space: bool) -> String:
+	if action == "shot":
+		return "power" if speed >= GameData.view("power_speed") or distance >= GameData.view("power_distance") else "placed"
+	if action == "control":
+		return "receive"
+	if action != "pass":
+		return ""
+	if space:
+		return "through"
+	if distance >= GameData.view("long_pass_metres"):
+		return "long"
+	return "lateral" if absf(alignment) < GameData.view("lateral_cosine") else "inside"
+
+
+static func kicking_foot(direction: Vector2, offset: Vector2, preferred: String = "right") -> String:
+	var side := direction.cross(offset)
+	if absf(side) < GameData.view("foot_preference_margin"):
+		return preferred
+	return "right" if side > 0 else "left"

@@ -22,7 +22,7 @@ const SKIN_TONES: Array[Color] = [Color("#f1c8a4"), Color("#d9a078"), Color("#aa
 ## Width multiplier of the body for each build.
 const BUILD_WIDTH: Dictionary = {"slim": 0.94, "athletic": 1.0, "sturdy": 1.07}
 ## Kid-like manga proportions: a bigger head on the adult base body.
-const HEAD_SCALE: float = 1.16
+const HEAD_SCALE: float = 1.32
 ## Default clip for each PlayerCharacter state; idle and run use locomotion.
 const STATE_CLIPS: Dictionary = {
 	"turn": "turn", "control": "control", "pass": "pass", "shot": "shot", "header": "header",
@@ -68,7 +68,7 @@ func apply_look(player: PlayerData, team: TeamData) -> void:
 		_build_body()
 	var height := float(_look.get("height", 1.0))
 	var width := float(BUILD_WIDTH.get(String(_look.get("build", "athletic")), 1.0))
-	_body_root.scale = Vector3(width, 1.0, width) * height
+	_body_root.scale = Vector3(width, 0.94, width) * height
 	_apply_kit(player, team)
 	_build_hair(player, team)
 	_build_accessories(player, team)
@@ -103,7 +103,8 @@ func _build_body() -> void:
 		body_material.shader = BODY_SHADER
 		var outline := ShaderMaterial.new()
 		outline.shader = OUTLINE_SHADER
-		body_material.next_pass = outline
+		if GameData.quality()["outline"]:
+			body_material.next_pass = outline
 		mesh_instance.material_override = body_material
 		mesh_instance.layers = 1
 	_build_face(head_box)
@@ -174,25 +175,40 @@ func _build_animation() -> void:
 	animation_player.root_node = NodePath("..")
 	animation_player.add_animation_library("", _library)
 	var root := AnimationNodeBlendTree.new()
-	var locomotion := AnimationNodeBlendSpace1D.new()
-	for clip: String in LOCOMOTION_POINTS:
-		var point := AnimationNodeAnimation.new()
-		point.animation = clip
-		locomotion.add_blend_point(point, float(LOCOMOTION_POINTS[clip]), -1, StringName(clip))
-	locomotion.min_space = 0.0
-	locomotion.max_space = 1.0
+	var locomotion := AnimationNodeBlendSpace2D.new()
+	for direction: int in [-1, 0, 1]:
+		for clip: String in LOCOMOTION_POINTS:
+			var ratio := float(LOCOMOTION_POINTS[clip])
+			if direction != 0 and is_zero_approx(ratio):
+				continue
+			var point := AnimationNodeAnimation.new()
+			point.animation = clip
+			if direction < 0:
+				point.play_mode = AnimationNodeAnimation.PLAY_MODE_BACKWARD
+			var pos := Vector2(direction * ratio, ratio if direction == 0 else 0.0)
+			locomotion.add_blend_point(point, pos, -1, StringName(clip + str(direction + 1)))
+	# Reverse gait while running backwards, plus diagonal backpedals.
+	for x in [-0.65, 0.0, 0.65]:
+		var back := AnimationNodeAnimation.new()
+		back.animation = "jog"
+		back.play_mode = AnimationNodeAnimation.PLAY_MODE_BACKWARD
+		locomotion.add_blend_point(back, Vector2(x, -1.0), -1, StringName("back" + str(locomotion.get_blend_point_count())))
 	locomotion.sync = true
 	root.add_node("locomotion", locomotion)
+	root.add_node("cadence", AnimationNodeTimeScale.new())
+	root.connect_node("cadence", 0, "locomotion")
 	_action_node = AnimationNodeAnimation.new()
 	_action_node.animation = "shot"
 	root.add_node("action", _action_node)
 	root.add_node("action_speed", AnimationNodeTimeScale.new())
+	root.add_node("action_seek", AnimationNodeTimeSeek.new())
 	_one_shot = AnimationNodeOneShot.new()
 	_one_shot.fadein_time = fade_seconds
 	_one_shot.fadeout_time = fade_seconds * 1.5
 	root.add_node("one_shot", _one_shot)
-	root.connect_node("action_speed", 0, "action")
-	root.connect_node("one_shot", 0, "locomotion")
+	root.connect_node("action_seek", 0, "action")
+	root.connect_node("action_speed", 0, "action_seek")
+	root.connect_node("one_shot", 0, "cadence")
 	root.connect_node("one_shot", 1, "action_speed")
 	root.connect_node("output", 0, "one_shot")
 	animation_tree = AnimationTree.new()
@@ -201,9 +217,10 @@ func _build_animation() -> void:
 	animation_tree.root_node = NodePath("..")
 	animation_tree.anim_player = animation_tree.get_path_to(animation_player)
 	animation_tree.tree_root = root
+	animation_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	animation_tree.active = true
 	animation_tree.set("parameters/action_speed/scale", 1.0)
-	animation_tree.set("parameters/locomotion/blend_position", 0.0)
+	animation_tree.set("parameters/locomotion/blend_position", Vector2.ZERO)
 
 func _apply_kit(player: PlayerData, team: TeamData) -> void:
 	var kit: Dictionary = team.kit if team != null else {}
@@ -240,7 +257,7 @@ func _build_hair(_player: PlayerData, team: TeamData) -> void:
 	hair_material.set_shader_parameter("hair_color", Color(String(_look.get("hair_color", "#2a1f33"))))
 	var outline := ShaderMaterial.new()
 	outline.shader = OUTLINE_SHADER
-	hair_material.next_pass = outline
+	hair_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hair_instance.set_surface_override_material(0, hair_material)
 	if mesh.get_surface_count() > 1:
 		var band := ShaderMaterial.new()
@@ -324,7 +341,7 @@ func contact_fraction(clip: String) -> float:
 
 func set_locomotion(speed_ratio: float) -> void:
 	if animation_tree != null:
-		animation_tree.set("parameters/locomotion/blend_position", clampf(speed_ratio, 0.0, 1.0))
+		animation_tree.set("parameters/locomotion/blend_position", Vector2(0, clampf(speed_ratio, 0.0, 1.0)))
 
 func set_expression(value: String) -> void:
 	expression = value
@@ -354,3 +371,17 @@ func _bone_world(bone_name: String) -> Vector3:
 	if index < 0:
 		return global_position
 	return skeleton.global_transform * skeleton.get_bone_global_pose(index).origin
+
+
+func stride(local_move: Vector2, cadence: float) -> void:
+	animation_tree.set("parameters/locomotion/blend_position", local_move.limit_length())
+	animation_tree.set("parameters/cadence/scale", cadence)
+
+
+func sample_gesture(plan: Dictionary, elapsed: float) -> void:
+	var duration := float(plan["full_duration"])
+	var clip := String(plan["clip"])
+	var blend := minf(GameData.view("blend_seconds"), float(plan["contact_at"]) - float(plan["start"]))
+	play_state(plan["state"], blend, duration, clip)
+	var length := _library.get_animation(clip).length
+	animation_tree.set("parameters/action_seek/seek_request", length * (float(plan["skip"]) + elapsed) / duration)

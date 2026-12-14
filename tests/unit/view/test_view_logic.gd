@@ -69,3 +69,17 @@ func test_profile_survives_a_save_and_load() -> void:
 	assert_eq(int(loaded["version"]), SaveSystem.VERSION, "the save is versioned")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path))
 	assert_eq(save.load_profile()["first_name"], "", "no file gives a fresh profile")
+
+
+func test_foot_and_style_and_short_buffer() -> void:
+	assert_eq(ActionAnimator.kicking_foot(Vector2.RIGHT, Vector2.UP), "left", "left boot")
+	assert_eq(ActionAnimator.kicking_foot(Vector2.RIGHT, Vector2.DOWN), "right", "right boot")
+	assert_eq(ActionAnimator.choose("pass", 4, 1, 0, false), "inside", "short")
+	assert_eq(ActionAnimator.choose("pass", 15, 1, 0, false), "long", "long")
+	assert_eq(ActionAnimator.choose("pass", 4, 0, 0, false), "lateral", "side")
+	assert_eq(ActionAnimator.choose("pass", 5, 1, 0, true), "through", "space")
+	var animator := ActionAnimator.new()
+	animator.clip_info = {"tech_save_dive": {"length": 1.2, "contact": 0.625}}
+	var plan := animator.plan("dive", 3.0)
+	assert_near(plan["start"], 2.85, 0.001, "start within buffer")
+	assert_near(plan["start"] + plan["full_duration"] * 0.625 - plan["skip"], 3.0, 0.001, "seek to recover contact")

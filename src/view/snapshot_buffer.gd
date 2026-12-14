@@ -13,15 +13,17 @@ var keep_seconds := 1.5
 
 ## Records the state of `state` at its current clock.
 func record(state: MatchState) -> void:
+	var marking := PackedByteArray()
 	var positions := PackedVector2Array()
 	var facings := PackedVector2Array()
 	for p in state.players:
 		positions.append(p.pos)
+		marking.append(1 if p.job in ["cover","mark","keeper","press"] else 0)
 		facings.append(p.facing)
 	var ball := Vector3(state.ball.pos.x, state.ball.height, state.ball.pos.y)
 	if not snapshots.is_empty() and state.clock < float(snapshots[-1]["t"]):
 		snapshots.clear()
-	snapshots.append({"t": state.clock, "pos": positions, "facing": facings, "ball": ball})
+	snapshots.append({"t": state.clock, "pos": positions, "facing": facings, "ball": ball, "marking": marking})
 	while snapshots.size() > 2 and float(snapshots[-1]["t"]) - float(snapshots[0]["t"]) > keep_seconds:
 		snapshots.pop_front()
 
@@ -60,4 +62,4 @@ func sample(t: float) -> Dictionary:
 		facings.append(facing.normalized() if facing.length() > 0.001 else fb[i])
 		velocities.append((b[i] - a[i]) / span if t1 > t0 else Vector2.ZERO)
 	var ball: Vector3 = (older["ball"] as Vector3).lerp(newer["ball"], w)
-	return {"pos": positions, "facing": facings, "vel": velocities, "ball": ball}
+	return {"pos": positions, "facing": facings, "vel": velocities, "ball": ball, "marking": older["marking"]}

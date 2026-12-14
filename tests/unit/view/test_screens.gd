@@ -120,3 +120,29 @@ func test_home_screen_saves_the_choice() -> void:
 	assert_eq(home.save.load_profile()["role"], "DEF", "the choice is remembered")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(home.save.path))
 	home.free()
+
+
+func test_boot_meets_the_ball_on_the_contact_frame() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "LEFT", 11)
+	screen.save.path = "user://contact_profile.json"
+	tree.root.add_child(screen)
+	screen.time_scale = 1.0
+	var checked := {}
+	for step in 3000:
+		screen._process(1.0 / 60.0)
+		for a in screen.avatars:
+			if a.gesture.is_empty() or a.gesture["variant"] == "":
+				continue
+			var action := String(a.gesture["action"])
+			if checked.has(action) or absf(screen.view_time - a.gesture["contact_at"]) > 0.001:
+				continue
+			var shoe := a.rig.anchor_position(str(a.gesture["foot"]) + "_foot")
+			var gap := shoe.distance_to(screen.ball_node.position) - GameData.view("ball_radius")
+			note("%s gap to ball surface %.3fm" % [action, gap])
+			assert_true(gap >= -0.01 and gap < 0.08, "boot close to ball")
+			checked[action] = true
+		if checked.size() == 3:
+			break
+	assert_eq(checked.size(), 3, "pass, control, shot sampled on real skeletons")
+	screen.free()
