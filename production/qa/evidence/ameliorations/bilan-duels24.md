@@ -92,16 +92,27 @@ glissade rend le porteur trop lent pour esquiver ; la précision de passe par
 niveau se lit sur 6 matchs au lieu de 3 (sur 3, une seule graine à 43 % faisait
 échouer le test alors que la moyenne sur 12 matchs est inchangée).
 
-## Performance (PC, profil Odin 2, 1920×1080, graine 7, 10 s)
+## Performance (PC, profil Odin 2, graine 7, 10 s)
 
-| | Avant | Après |
-|---|---:|---:|
-| Images/s | 60,0 | 60,0 |
-| 95e centile | 16,68 ms | 16,68 ms |
-| Pire image | 17,38 ms | 17,36 ms |
-| Pas de simulation | 0,430 ms | 0,366 ms |
-| MatchScreen._process | 2,13 ms | 2,18 ms |
-| Appels de dessin | 53 | 53 |
+Correction : sur PC, l'option `--odin=1` redimensionnait la fenêtre en
+1272×715, même avec `--resolution 1920x1080`. Les mesures « avant » et la
+première mesure « après » ont donc été faites en 1272×715, et non en 1080p
+comme indiqué dans les bilans précédents. Depuis ce lot, le profil Odin ouvre
+une fenêtre de 1920×1080 sur PC (vérifié sur une capture).
+
+| | Avant (1272×715) | Après (1272×715) | Après (1920×1080) |
+|---|---:|---:|---:|
+| Images/s | 60,0 | 60,0 | 60,0 |
+| 95e centile | 16,68 ms | 16,68 ms | 16,68 ms |
+| Pire image | 17,38 ms | 17,36 ms | 17,15 ms |
+| Pas de simulation | 0,430 ms | 0,366 ms | 0,373 ms |
+| Rendu GPU par image | 1,35 ms | 1,34 ms | 2,38 ms |
+| MatchScreen._process | 2,13 ms | 2,18 ms | 2,23 ms |
+| Appels de dessin | 53 | 53 | 53 |
+
+Ces chiffres viennent d'une RTX 4090 Laptop, bien plus puissante que le
+Snapdragon 8 Gen 2 de l'Odin 2. Ils montrent seulement que le lot n'ajoute pas
+de coût mesurable. Ils ne disent pas si la console tient 60 i/s.
 
 ## Android
 

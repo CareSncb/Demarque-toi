@@ -6,6 +6,7 @@ extends RefCounted
 const PORTRAIT_SIZE := Vector2i(390, 844)
 const LANDSCAPE_SIZE := Vector2i(844, 390)
 const DESKTOP_SCALE := 1.5
+const ODIN_SIZE := Vector2i(1920, 1080)
 
 
 static func handheld() -> bool:
@@ -33,6 +34,9 @@ static func _apply(tree: SceneTree, design: Vector2i, orientation: DisplayServer
 		DisplayServer.screen_set_orientation(orientation)
 	elif DisplayServer.get_name() != "headless":
 		var size := Vector2i(Vector2(design) * DESKTOP_SCALE)
+		if handheld():
+			# The Odin 2 screen: measure on a computer at the console's resolution.
+			size = ODIN_SIZE
 		DisplayServer.window_set_size(size)
 		var screen := DisplayServer.screen_get_usable_rect()
 		DisplayServer.window_set_position(screen.position + (screen.size - size) / 2)

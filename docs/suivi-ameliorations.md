@@ -13,8 +13,11 @@ Fichier de reprise : une autre IA ou un autre développeur doit pouvoir continue
 - La simulation (`src/sim/`) reste déterministe (un seul générateur
   `MatchState.rng`) et ne dépend d'aucun affichage. L'affichage ne modifie
   jamais un résultat de match. Tous les nombres de jeu sont dans `data/`.
-- Mesures de performance faites sur PC (RTX 4090 Laptop) avec le profil Odin 2
-  (`--odin=1`, 1920×1080). Rien n'a été mesuré sur une console Odin 2 réelle.
+- Mesures de performance faites sur PC (RTX 4090 Laptop) avec le profil Odin 2 :
+  `--path . --disable-vsync -- --screen=match --measure=10 --odin=1 --seed=7`.
+  Ce profil reproduit l'écran de l'Odin 2 (paysage, 1920×1080, rendu Mobile),
+  pas sa puissance. Jusqu'au lot 23 la fenêtre faisait en réalité 1272×715 ;
+  corrigé au lot 24. Rien n'a été mesuré sur une console Odin 2 réelle.
 
 ## Méthode par lot
 
