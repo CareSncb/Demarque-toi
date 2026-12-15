@@ -117,6 +117,12 @@ func target_for(p: SimPlayer, brain: TeamBrain, current: Vector2) -> Dictionary:
 			if c1.has_gloves_on_ball:
 				# Screen the central pass instead of running into a keeper holding the ball.
 				return {"point": c1.pos + c1.pos.direction_to(state.own_goal(p.team)) * cfg.rule("restart_min_distance"), "sprint": false}
+			# A team that defends in a block waits at its line instead of
+			# chasing the carrier deep in his own half.
+			var line := float(p.style.get("press_from", 0.0))
+			if line > 0.0 and state.progress_of(c1.team, c1.pos) < line:
+				var hold := c1.pos + c1.pos.direction_to(state.own_goal(p.team)) * cfg.t("block_gap")
+				return {"point": engine.clamp_to_pitch(hold, 0.5), "sprint": false}
 			return {"point": engine.pressure_point(c1, p.team), "sprint": true}
 		"cover":
 			var c2 := state.carrier()
@@ -225,7 +231,7 @@ func mark_spot(p: SimPlayer) -> Vector2:
 		return engine.anchor(p, "defend")
 	var goal := state.own_goal(p.team)
 	var read := engine.defensive_read(o)
-	var spot := read + read.direction_to(goal) * cfg.t("mark_distance")
+	var spot := read + read.direction_to(goal) * cfg.t("mark_distance") * float(p.style.get("mark", 1.0))
 	spot += (state.ball.pos - spot).normalized() * 0.6
 	var release := cfg.t("mark_release_distance")
 	var far := o.pos.distance_to(state.ball.pos)
@@ -455,7 +461,8 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 		var free := engine.free_at(mate, lead)
 		var success := safety * free
 		var gain := engine.threat(lead, team) - here
-		var value := success * (cfg.t("w_pass_base") + cfg.t("w_pass_gain") * gain) - (1.0 - success) * loss
+		var gain_weight := cfg.t("w_pass_gain") * float(p.style.get("directness", 1.0))
+		var value := success * (cfg.t("w_pass_base") + gain_weight * gain) - (1.0 - success) * loss
 		if guided:
 			var assistance: Dictionary = cfg.tuning.child_pass
 			value += success * float(assistance.call_bonus if called else assistance.open_bonus)
@@ -470,7 +477,7 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 				bonus = float(plays.switch_play.bonus)
 			elif p.assisted_by >= 0 and state.clock - p.received_at < float(plays.third.window) and (mate.pos.x - p.pos.x) * state.attack_sign(team) >= float(plays.third.forward):
 				bonus = float(plays.third.bonus)
-			value += success * bonus * float(p.traits.risk)
+			value += success * bonus * float(p.traits.risk) * float(p.style.get("combine", 1.0))
 		if not mate.is_keeper and engine.is_cross(p.pos, lead, team):
 			value += cfg.t("cross_bonus") * success
 		if mate.is_keeper:

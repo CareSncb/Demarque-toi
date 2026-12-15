@@ -227,12 +227,17 @@ func _assign_defence(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 			threats.append(o)
 	threats.sort_custom(func(a: SimPlayer, b: SimPlayer) -> bool:
 		return a.pos.distance_to(goal) < b.pos.distance_to(goal))
+	var keep := cfg.t("mark_keep_margin")
 	for o in threats:
 		if rest.is_empty():
 			break
 		var nearest: SimPlayer = rest[0]
 		for m in rest:
 			if m.pos.distance_to(o.pos) < nearest.pos.distance_to(o.pos):
+				nearest = m
+		# Stay with the same man: switch only if another mate is clearly closer.
+		for m in rest:
+			if m.mark_id == o.id and m.pos.distance_to(o.pos) < nearest.pos.distance_to(o.pos) + keep:
 				nearest = m
 		nearest.job = "mark"
 		nearest.mark_id = o.id

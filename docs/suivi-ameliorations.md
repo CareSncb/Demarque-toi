@@ -40,7 +40,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 24 | Duels physiques, tacles glissés, réactions au contact | Fait | `bilan-duels24.md` |
 | 25 | Dribbles, gestes techniques, réactions des défenseurs | Fait | `bilan-dribbles25.md` |
 | 26 | IA collective — partie 1 (attaquant, appels, passes dans la course) | Fait | `bilan-collectif26.md` |
-| 26b | IA collective — partie 2 (une-deux, triangles, pressing, marquage, transitions, variété) | À faire | — |
+| 26b | IA collective — partie 2 (styles d'équipe selon la difficulté, bloc, marquage stable) | Fait (gains limités) | `bilan-collectif26.md` |
 | 27 | Physique du ballon | À faire | — |
 | 28 | Gardiens | À faire | — |
 | 29 | Graphismes | À faire | — |
@@ -108,6 +108,13 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Vidéo de la vue de dessus : `sim_debug_view.tscn -- --capture=<f.png>
   --frames=<n> --every=<s>` puis assemblage MJPEG.
 
+- Styles : `team_styles` dans `sim_tuning.json`, `styles` par niveau dans
+  `difficulty.json` (→ `tuning.away_styles`), `MatchManager.team_style`
+  (graine modulo la liste), `SimPlayer.style` copié par les sauvegardes.
+  Forcer un style : `tuning.team_style_home` / `team_style_away`.
+- Mesures longues : `measure_team.gd -- --part=ai --seeds=3,7,...` ; les
+  résultats d'une seule graine varient beaucoup, comparer sur 12 matchs.
+
 ## Contenu attendu des lots suivants (cahier des charges)
 
 - **26 IA collective** : déplacements des dix joueurs, respect strict du poste,
@@ -141,6 +148,9 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   chargements, manette, stabilité, version Android installable.
 
 ## Points ouverts
+
+- IA collective : triangles, marquage serré et transitions rapides sans
+  gain mesuré (lot 26b) ; à reprendre si le temps le permet.
 
 - Pas de fichier de textes néerlandais (`data/strings_nl.json` absent) : le
   texte « Faute ! » n'existe qu'en français.

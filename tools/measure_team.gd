@@ -16,11 +16,22 @@ func _initialize() -> void:
 			var parts := arg.substr(2).split("=", true, 1)
 			_args[parts[0]] = parts[1]
 	var level := int(_args.get("level", "2"))
-	for seed in SEEDS:
+	var seeds: Array[int] = SEEDS
+	if _args.has("seeds"):
+		seeds = []
+		for item: String in String(_args.seeds).split(","):
+			seeds.append(int(item))
+	var part := String(_args.get("part", "all"))
+	for seed in (seeds if part != "child" else [] as Array[int]):
 		_match(seed, level, "")
-	for seed in SEEDS:
+	for seed in (seeds if part != "ai" else [] as Array[int]):
 		_match(seed, level, "FWD")
 	quit()
+
+
+func _style(p: SimPlayer) -> String:
+	var style: Variant = p.get("style")
+	return String(style.get("id", "-")) if style is Dictionary else "-"
 
 
 func _side(team: int, s: MatchState, p: SimPlayer) -> float:
@@ -29,7 +40,10 @@ func _side(team: int, s: MatchState, p: SimPlayer) -> float:
 
 func _match(seed: int, level: int, child_role: String) -> void:
 	var m := MatchManager.new()
-	m.setup(seed, child_role, Difficulty.load_default().sim_config(level), "manual" if child_role != "" else "")
+	var config := Difficulty.load_default().sim_config(level)
+	if _args.has("away_style"):
+		config.tuning["team_style_away"] = String(_args.away_style)
+	m.setup(seed, child_role, config, "manual" if child_role != "" else "")
 	var s := m.state
 	var engine := m.engine
 	var dt := m.cfg.t("fixed_dt")
@@ -37,7 +51,7 @@ func _match(seed: int, level: int, child_role: String) -> void:
 	var c := {}  # counters
 	for key in ["play", "attack", "defend", "fwd_ahead", "fwd_opp_half", "def_behind", "wide_ok", "wide_n",
 			"options_sum", "options_zero", "support_ok", "bunch3", "near_ball_sum", "press_sum", "cover_ok",
-			"marked", "threats", "anchor_sum", "anchor_n", "child_open", "child_ticks", "safe_sum", "triangle", "fwd_open", "fwd_ticks", "fwd_n", "kid_n", "kid_ahead", "kid_half"]:
+			"marked", "threats", "anchor_sum", "anchor_n", "child_open", "child_ticks", "safe_sum", "triangle", "fwd_open", "fwd_ticks", "fwd_n", "kid_n", "kid_ahead", "kid_half", "away_press", "away_defend", "away_width", "away_width_n"]:
 		c[key] = 0.0
 	var transitions: Array[float] = []
 	var press_times: Array[float] = []
@@ -179,6 +193,14 @@ func _match(seed: int, level: int, child_role: String) -> void:
 			if gap > closest + 0.01 and gap < 8.0 and d.pos.distance_to(goal) < carrier.pos.distance_to(goal):
 				cover = true
 		c.press_sum += closest
+		if team == 0:
+			c.away_press += closest
+			c.away_defend += 1
+		else:
+			for w in s.outfield(1):
+				if w.role in ["LEFT", "RIGHT"] and w != carrier:
+					c.away_width += absf(w.pos.y)
+					c.away_width_n += 1
 		if cover:
 			c.cover_ok += 1
 		for o in s.outfield(team):
@@ -244,9 +266,15 @@ func _match(seed: int, level: int, child_role: String) -> void:
 	print("%s seed=%d press_gap=%.1fm cover=%.0f%% marked=%.0f%% press_after_loss=%s transition_6m=%s one_two=%d triangles=%d combos=%s runs=%s" % [
 		label, seed, c.press_sum / maxf(c.defend, 1.0), 100.0 * c.cover_ok / maxf(c.defend, 1.0),
 		100.0 * c.marked / maxf(c.threats, 1.0), _stats(press_times), _stats(transitions), one_two, triangles, combos, runs])
-	print("%s seed=%d passes=%d/%d shots=%d goals=%d to_fwd=%d child_fwd_ahead=%.0f%% child_fwd_opp_half=%.0f%% child_open=%.0f%% child_passes=%d child_received=%d hash=%d" % [
-		label, seed, completes.size(), s.events_of("pass").size(), s.events_of("shot").size(), s.score[0] + s.score[1], to_fwd, 100.0 * c.kid_ahead / maxf(c.kid_n, 1.0), 100.0 * c.kid_half / maxf(c.kid_n, 1.0),
+	print("%s seed=%d passes=%d/%d shots=%d goals=%d styles=%s/%s to_fwd=%d child_fwd_ahead=%.0f%% child_fwd_opp_half=%.0f%% child_open=%.0f%% child_passes=%d child_received=%d hash=%d" % [
+		label, seed, completes.size(), s.events_of("pass").size(), s.events_of("shot").size(), s.score[0] + s.score[1], _style(s.players[1]), _style(s.players[6]), to_fwd, 100.0 * c.kid_ahead / maxf(c.kid_n, 1.0), 100.0 * c.kid_half / maxf(c.kid_n, 1.0),
 		100.0 * c.child_open / maxf(c.child_ticks, 1.0), child_passes, child_received, s.state_hash()])
+	var away_done := 0
+	for e in s.events_of("pass_complete"):
+		if s.player(int(e.to)).team == 1:
+			away_done += 1
+	print("AWAY seed=%d style=%s away_press_gap=%.2fm away_width=%.2fm away_passes=%d" % [seed, _style(s.players[6]),
+		c.away_press / maxf(c.away_defend, 1.0), c.away_width / maxf(c.away_width_n, 1.0), away_done])
 
 
 func _stats(values: Array[float]) -> String:

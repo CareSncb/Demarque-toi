@@ -127,3 +127,74 @@ func test_team_play_replays_identically() -> void:
 	a.run_seconds(30.0)
 	b.run_seconds(30.0)
 	assert_eq(a.state.state_hash(), b.state.state_hash(), "same match after a snapshot")
+
+
+func test_each_level_gives_the_opponent_a_known_style() -> void:
+	var difficulty := Difficulty.load_default()
+	var seen := {}
+	for level in 5:
+		for seed in 6:
+			var m := MatchManager.new()
+			m.setup(seed, "", difficulty.sim_config(level))
+			var style: Dictionary = m.state.outfield(1)[0].style
+			assert_true(m.cfg.tuning.team_styles.has(style.id), "known style %s" % style.id)
+			assert_eq(String(m.state.outfield(0)[0].style.id), "equilibre", "the child's team plays balanced")
+			for p in m.state.outfield(1):
+				assert_eq(String(p.style.id), String(style.id), "one style per team")
+			seen[style.id] = true
+	note("styles seen " + str(seen.keys()))
+	assert_true(seen.size() >= 4, "all styles appear across levels and seeds")
+
+
+func test_a_block_team_waits_at_its_line() -> void:
+	var m := _attack(Vector2.ZERO)
+	var sign := m.state.attack_sign(0)
+	m = _attack(Vector2(-12.0 * sign, 0.0))
+	var presser := _role(m, 1, "FWD")
+	presser.job = "press"
+	for p in m.state.outfield(1):
+		p.style = m.team_style(1, 0).duplicate()
+		p.style.merge(m.cfg.tuning.team_styles.bloc, true)
+	var carrier := m.state.carrier()
+	var aim: Dictionary = m.ai.target_for(presser, m.brains[1], presser.pos)
+	note("block: %.1f m from the carrier" % aim.point.distance_to(carrier.pos))
+	assert_false(aim.sprint, "no sprint at a deep carrier")
+	assert_true(aim.point.distance_to(carrier.pos) >= m.cfg.t("block_gap") - 0.6, "waits at a distance")
+	for p in m.state.outfield(1):
+		p.style = m.cfg.tuning.team_styles.pressing.duplicate()
+	aim = m.ai.target_for(presser, m.brains[1], presser.pos)
+	assert_true(aim.sprint, "a pressing team goes for the ball")
+
+
+func test_wider_style_spreads_the_attack() -> void:
+	var m := _attack(Vector2.ZERO)
+	var winger := _role(m, 0, "LEFT")
+	winger.style = m.cfg.tuning.team_styles.equilibre.duplicate()
+	var normal := absf(m.engine.anchor(winger, "attack").y)
+	winger.style = m.cfg.tuning.team_styles.possession.duplicate()
+	var wide := absf(m.engine.anchor(winger, "attack").y)
+	note("winger width %.1f m -> %.1f m" % [normal, wide])
+	assert_true(wide > normal + 0.3, "possession plays wider")
+
+
+func test_a_marker_stays_with_his_man() -> void:
+	var m := MatchManager.new()
+	m.setup(7, "", Difficulty.load_default().sim_config(2))
+	m.run_seconds(40.0)
+	var switches := 0
+	var kept := 0
+	var last := {}
+	for _i in int(120.0 / m.cfg.t("fixed_dt")):
+		m.step(m.cfg.t("fixed_dt"))
+		for p in m.state.outfield(1):
+			if p.job != "mark":
+				last.erase(p.id)
+				continue
+			if last.has(p.id):
+				if int(last[p.id]) != p.mark_id:
+					switches += 1
+				else:
+					kept += 1
+			last[p.id] = p.mark_id
+	note("marking ticks kept %d, switches %d" % [kept, switches])
+	assert_true(switches * 40 < kept, "markers rarely swap men")

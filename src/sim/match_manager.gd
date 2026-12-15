@@ -56,8 +56,23 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 			if team == 0 and role == human_role:
 				p.is_human = true
 				human_id = p.id
+			p.style = team_style(team, seed)
 			state.players.append(p)
 	_kickoff(0, true)
+
+
+## Style of `team`: `team_style_home` / `team_style_away` when set, else one
+## of the level's `away_styles`, chosen by the seed (same seed, same style).
+func team_style(team: int, seed: int) -> Dictionary:
+	var styles: Dictionary = cfg.tuning.get("team_styles", {})
+	var key := String(cfg.tuning.get("team_style_home" if team == 0 else "team_style_away", ""))
+	if key == "" and team == 1 and cfg.tuning.has("away_styles"):
+		var pool: Array = cfg.tuning.away_styles
+		key = String(pool[absi(seed) % pool.size()])
+	var out: Dictionary = styles.get("equilibre", {}).duplicate()
+	out.merge(styles.get(key, {}), true)
+	out["id"] = key if styles.has(key) else "equilibre"
+	return out
 
 
 ## Creates the contact rules for the current state (also after a restore).

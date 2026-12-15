@@ -5,6 +5,8 @@ extends RefCounted
 ## curve, brake and turn like children running rather than snapping to points.
 
 var traits: Dictionary = {}
+## Team style (data/sim_tuning.json `team_styles`), shared by the five players.
+var style: Dictionary = {}
 var scanned_until := -1.0
 var assisted_by := -1
 var received_at := -100.0

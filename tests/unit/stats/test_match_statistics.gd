@@ -169,8 +169,11 @@ func test_the_end_of_a_match_shows_the_statistics_and_keeps_them() -> void:
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
 	screen.follow_team = true
-	for _i in 85 * 30:
+	# Play until he has more than a minute of live play (restarts do not count).
+	for _i in 150 * 30:
 		screen._process(1.0 / 30.0)
+		if screen.statistics.played_seconds >= 62.0:
+			break
 	left.clear()
 	screen.quit_requested.connect(func() -> void: left.append(true))
 	screen._quit()

@@ -239,6 +239,8 @@ func anchor(p: SimPlayer, phase: String) -> Vector2:
 		var ball_progress := state.progress_of(p.team, state.ball.pos)
 		x_from_own += (ball_progress - 0.5) * cfg.length * cfg.t("shape_shift_x")
 		y += state.ball.pos.y * cfg.t("shape_shift_y")
+	if phase == "attack":
+		y *= float(p.style.get("width", 1.0))
 	x_from_own = clampf(x_from_own, 2.0, cfg.length - 2.0)
 	if phase == "kickoff":
 		x_from_own = minf(x_from_own, cfg.half_length - 1.0)

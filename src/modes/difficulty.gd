@@ -44,6 +44,8 @@ func sim_config(index: int, base: SimConfig = null) -> SimConfig:
 	tuning["ai_level"] = clamp_index(index)
 	tuning["team_skill_away"] = float(settings["opponent_skill"])
 	tuning["team_speed_away"] = float(settings["opponent_speed"])
+	if settings.has("styles"):
+		tuning["away_styles"] = settings["styles"]
 	return SimConfig.from_dictionaries(source.rules, tuning)
 
 

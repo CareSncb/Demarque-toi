@@ -5,6 +5,7 @@ extends Node2D
 ## Capture mode (used for QA evidence):
 ##   -- --capture=<file.png> --seconds=<sim seconds> --seed=<n>
 ##   Sequence: add --frames=<n> --every=<sim seconds>; files <file>_NNNN.jpg.
+##   Opponent style: --away_style=equilibre|pressing|possession|bloc.
 
 const HOME := Color("#2f7de1")
 const AWAY := Color("#e2453c")
@@ -24,7 +25,10 @@ var _seed := 11
 func _ready() -> void:
 	var args := _user_args()
 	_seed = int(args.get("seed", "11"))
-	manager.setup(_seed, "LEFT")
+	var config := SimConfig.load_default()
+	if args.has("away_style"):
+		config.tuning["team_style_away"] = String(args["away_style"])
+	manager.setup(_seed, "LEFT", config)
 	if args.has("capture"):
 		_capture_path = String(args["capture"])
 		manager.run_seconds(float(args.get("seconds", "20")))

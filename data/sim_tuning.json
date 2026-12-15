@@ -483,6 +483,15 @@
   "mark_release_distance": 16.0,
   "press_switch_margin": 0.4,
   "run_margin": 0.12,
+  "mark_keep_margin": 2.0,
+  "block_gap": 5.0,
+  "team_styles": {
+    "_note": "Styles d'équipe (lot 26) : width écarte les joueurs en attaque, directness pousse vers les passes vers l'avant, combine favorise une-deux et troisième homme, press_from = progression du porteur avant laquelle l'équipe attend en bloc, mark = distance de marquage (multiplicateur).",
+    "equilibre": {"width": 1.0, "directness": 1.0, "combine": 1.0, "press_from": 0.0, "mark": 1.0},
+    "pressing": {"width": 1.0, "directness": 1.1, "combine": 1.1, "press_from": 0.0, "mark": 0.8},
+    "possession": {"width": 1.15, "directness": 0.75, "combine": 1.5, "press_from": 0.0, "mark": 1.0},
+    "bloc": {"width": 0.9, "directness": 1.3, "combine": 0.9, "press_from": 0.45, "mark": 0.9}
+  },
   "run_depth": 3.0,
   "cross_run_shift": 4.0,
   "fwd_min_depth": 3.0,
