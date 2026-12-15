@@ -535,6 +535,7 @@
 
   "restart_delay": 1.5,
   "kickoff_delay": 2.0,
+  "min_pass_distance": 1.5,
   "goal_pause": 0.8,
   "defence_preview": 0.24,
   "defence_lead_limit": 1.05,

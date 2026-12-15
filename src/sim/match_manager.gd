@@ -449,6 +449,10 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 		p.desired_speed = 0.0
 	p.dribble_dir = heading if carrying and not p.must_pass and not shielding and strength > 0.2 else Vector2.ZERO
 	var point: Variant = controller.take_pass()
+	# A pass to his own feet is no pass: he keeps the ball (it used to make
+	# him tap the ball to himself, or send it back towards his own goal).
+	if point != null and (point as Vector2).distance_to(p.pos) < cfg.t("min_pass_distance"):
+		point = null
 	if point != null and state.carrier_id == p.id:
 		var target_point: Vector2 = point
 		var receiver: SimPlayer = null

@@ -13,13 +13,19 @@ const ACTIONS := ["hook_in", "hook_out", "stepover", "roulette", "body_feint", "
 
 var state: MatchState
 var cfg: SimConfig
-var actions: BallActions
+## The ball actions, held weakly: they hold these moves, and two RefCounted
+## holding each other are never freed (one leak per match and per replay).
+var actions: BallActions:
+	get:
+		return _actions.get_ref() as BallActions if _actions != null else null
+
+var _actions: WeakRef
 
 
 func _init(match_state: MatchState, ball_actions: BallActions) -> void:
 	state = match_state
 	cfg = match_state.cfg
-	actions = ball_actions
+	_actions = weakref(ball_actions)
 
 
 ## A move tuning value.

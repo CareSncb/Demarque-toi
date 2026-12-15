@@ -1432,14 +1432,19 @@ func _steer_like_the_team() -> void:
 		var aim := manager.ai.target_for(me, manager.brains[me.team], me.target)
 		var gap: Vector2 = aim.get("point", me.pos) - me.pos
 		manager.controller.set_move(gap.normalized() if gap.length() > 0.3 else gap / 0.3)
-	elif manager.state.clock - me.action_time > 0.7:
+	else:
+		# With the ball: carry it towards the other goal (not on towards his
+		# defensive spot, which once took the ball into his own net).
+		manager.controller.set_move((manager.state.opp_goal(me.team) - me.pos).normalized())
+	if manager.state.carrier_id == me.id and manager.state.clock - me.action_time > 0.7:
 		var best := -INF
-		var target := me.pos
+		var target: Variant = null
 		for o in manager.ai.score_options(me):
 			if String(o["kind"]) == "pass" and float(o["value"]) > best:
 				best = float(o["value"])
 				target = manager.state.player(int(o["to"])).pos
-		manager.controller.request_pass(target)
+		if target != null:
+			manager.controller.request_pass(target)
 
 
 static func pad_direction() -> Vector2:

@@ -65,6 +65,11 @@ func _ready() -> void:
 	_ambience.volume_db = float(tuning["ambience_db"])
 	add_child(_ambience)
 	get_tree().node_added.connect(_on_node_added)
+	# A goal's cheer over the crowd, a shout and a kick could clip: a limiter
+	# on the master bus keeps every peak under the ceiling.
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = float(tuning.get("master_ceiling_db", -1.0))
+	AudioServer.add_bus_effect(0, limiter, 0)
 	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		var voices := DisplayServer.tts_get_voices_for_language(String(tuning["voice_language"]))
 		if not voices.is_empty():

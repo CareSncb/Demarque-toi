@@ -48,7 +48,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 30 | Caméra (ralentis but/poteau, ouverture, présentation des équipes) | Fait | `bilan-camera30.md` |
 | 31 | Audio (cris des coéquipiers, ambiance dynamique, rebonds, applaudissements) | Fait | `bilan-audio31.md` |
 | 32 | Progression (défi du jour, Mon joueur, récompenses cosmétiques) | Fait | `bilan-progression32.md` |
-| 33 | Finition et optimisation | À faire | — |
+| 33 | Finitions (fuite mémoire, buts contre son camp de l'aide, limiteur audio, manette, chargements, endurance) | Fait | `bilan-finitions33.md` |
 
 ## Lot 24 — repères techniques
 
@@ -198,6 +198,18 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Les nombres lus en JSON reviennent en flottants (`2.0`) : convertir avant
   de comparer.
 
+## Lot 33 — repères techniques
+
+- **Pas de cycle entre objets à comptage de références** : un lien retour se
+  fait en `WeakRef`, comme `DribbleMoves.actions`. Vérifier avec
+  `tools/soak.gd` (objets stables d'un match à l'autre).
+- Une demande de passe à moins de `min_pass_distance` (1,5 m) du porteur est
+  ignorée par la simulation.
+- `follow_team` (tests, captures) : avec le ballon, le joueur avance vers le
+  but adverse.
+- Limiteur sur le bus principal (`master_ceiling_db`, -1 dB) ajouté par
+  `AudioManager._ready`.
+
 ## Contenu attendu des lots suivants (cahier des charges)
 
 - **26 IA collective** : déplacements des dix joueurs, respect strict du poste,
@@ -242,6 +254,11 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Pas de fichier de textes néerlandais (`data/strings_nl.json` absent) : le
   texte « Faute ! » n'existe qu'en français.
 - Les performances et le son restent à vérifier sur une Odin 2 réelle.
+- Voix et textes néerlandais : un modèle Piper flamand (par exemple
+  nl_BE-nathalie-medium, environ 60 Mo) serait à télécharger, avec
+  l'accord du propriétaire du projet.
+- La mémoire statique monte d'environ 2 Mo par match complet (lot 33) ;
+  les objets, eux, sont stables.
 - Le coach ne commente pas encore les fautes de l'enfant.
 - Petits ponts rares en match ; gestes de l'IA joués avec des clips existants
   et des poses calculées (pas de capture de mouvement dédiée).

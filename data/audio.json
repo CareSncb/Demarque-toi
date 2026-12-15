@@ -52,6 +52,7 @@
   "ambience_swing_db": [-4.0, 5.0],
   "ambience_follow": 1.5,
   "bounce_db": -10.0,
+  "master_ceiling_db": -1.0,
 
   "step_speed": 2.0,
   "step_interval": 0.33

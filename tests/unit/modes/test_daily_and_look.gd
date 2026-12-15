@@ -111,3 +111,39 @@ func test_the_daily_challenge_is_three_situations_of_the_day() -> void:
 	var expected := ExerciseSession.ids_for(data, "challenge", "", "LEFT", 20261215).slice(0, int(data["daily_length"]))
 	assert_eq(Array(screen.session.ids), expected, "the situations of that day, whatever the match seed")
 	screen.free()
+
+
+## The pad's pointer presses the control under it (A pressed and released).
+func _pad_press(screen: Node, control: Control) -> void:
+	var pointer := preload("res://src/view/pad_navigation.gd").new()
+	pointer.screen = func() -> Node: return screen
+	tree.root.add_child(pointer)
+	pointer._dot.position = control.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_A
+		event.pressed = pressed
+		tree.root.push_input(event, true)
+	pointer.free()
+
+
+func test_the_new_screens_work_with_the_pad() -> void:
+	var home := HomeScreen.new()
+	home.save.path = PROFILE
+	tree.root.add_child(home)
+	var asked := []
+	home.player_requested.connect(func() -> void: asked.append("player"))
+	await tree.process_frame
+	_pad_press(home, home.player_button)
+	assert_eq(asked, ["player"], "the pad opens Mon joueur")
+	_pad_press(home, home.mode_buttons["challenge"])
+	assert_eq(home.list_buttons.size(), 2, "and the challenges list")
+	home.free()
+	var screen := PlayerScreen.new()
+	screen.save.path = PROFILE
+	screen.trophies.path = TROPHIES
+	tree.root.add_child(screen)
+	await tree.process_frame
+	_pad_press(screen, screen.buttons["hair"]["mohawk"])
+	assert_eq(screen.shown_look()["hair"], "mohawk", "a haircut chosen with the pad")
+	screen.free()
