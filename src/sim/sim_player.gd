@@ -121,6 +121,9 @@ var tackle_cooldown := 0.0
 var stun := 0.0
 var hold_timer := 0.0
 var dives_until := -1.0
+## Keeper coming for a high ball until then, to `claim_point` (lot 28).
+var claim_until := -1.0
+var claim_point := Vector2.ZERO
 var save_target := Vector2.ZERO
 var save_height := 0.0
 var save_lead := 0.0

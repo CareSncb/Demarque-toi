@@ -42,7 +42,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 26 | IA collective — partie 1 (attaquant, appels, passes dans la course) | Fait | `bilan-collectif26.md` |
 | 26b | IA collective — partie 2 (styles d'équipe selon la difficulté, bloc, marquage stable) | Fait (gains limités) | `bilan-collectif26.md` |
 | 27 | Physique du ballon (poteaux, barre, frappes enroulées) | Fait | `bilan-ballon27.md` |
-| 28 | Gardiens | À faire | — |
+| 28 | Gardiens (fermer l'angle, sorties aériennes, boxer) | Fait (relances en baisse) | `bilan-gardiens28.md` |
 | 29 | Graphismes | À faire | — |
 | 30 | Caméra | À faire | — |
 | 31 | Audio | À faire | — |
@@ -128,6 +128,18 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   dernier pour ne pas changer les tirages des autres).
 - Mesure : `tools/measure_ball.gd -- --seeds=...`.
 
+## Lot 28 — repères techniques
+
+- Placement : `AIPlayerController.keeper_depth(distance)` ; réglages
+  `keeper_min_depth`, `keeper_max_depth`, `keeper_depth_share`.
+- Sorties aériennes : `MatchManager._claim_cross` (après `_guard_goal`,
+  gardiens de l'IA seulement), champs `SimPlayer.claim_until` /
+  `claim_point` ; événements `claim_go`, `claim`, `punch`. Réglages
+  `claim_horizon`, `claim_range`, `claim_min_height`, `claim_reach`,
+  `claim_catch`, `punch_speed`, `punch_lift`.
+- Mesure : `tools/measure_keepers.gd` (`open_fraction` est aussi utilisée
+  par les tests).
+
 ## Contenu attendu des lots suivants (cahier des charges)
 
 - **26 IA collective** : déplacements des dix joueurs, respect strict du poste,
@@ -161,6 +173,10 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   chargements, manette, stabilité, version Android installable.
 
 ## Points ouverts
+
+- Gardiens : relances gardées en baisse (74 → 63 % sur 12 matchs) depuis
+  le lot 28 ; pas de geste propre à la sortie aérienne ; taux d'arrêt élevé
+  (88 %) à régler avec la difficulté.
 
 - IA collective : triangles, marquage serré et transitions rapides sans
   gain mesuré (lot 26b) ; à reprendre si le temps le permet.

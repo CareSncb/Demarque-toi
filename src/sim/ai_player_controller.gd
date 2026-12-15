@@ -265,8 +265,18 @@ func keeper_target(p: SimPlayer) -> Dictionary:
 			var half_goal := cfg.goal_width * 0.5
 			return {"point": Vector2(goal.x + sign * 0.4, clampf(cross, -half_goal, half_goal)), "sprint": true}
 	var to_ball := ball.pos - goal
-	var depth := clampf(2.5 - to_ball.length() * 0.08, 0.65, 2.0)
-	return {"point": goal + to_ball.normalized() * depth, "sprint": false}
+	return {"point": goal + to_ball.normalized() * keeper_depth(to_ball.length()), "sprint": false}
+
+
+## How far off his line the keeper stands, on the line from the goal centre
+## to the ball at `distance`: far enough that his reach covers the goal mouth
+## seen from the ball (closing the angle), but never more than
+## `keeper_depth_share` of the distance (lob, rebounds) nor `keeper_max_depth`.
+func keeper_depth(distance: float) -> float:
+	var half_angle := atan2(cfg.goal_width * 0.5, maxf(distance, 0.5))
+	var cover := cfg.t("keeper_set_reach") / maxf(0.05, sin(half_angle))
+	var depth := minf(distance - cover, minf(distance * cfg.t("keeper_depth_share"), cfg.t("keeper_max_depth")))
+	return maxf(cfg.t("keeper_min_depth"), depth)
 
 
 func _build_up(mate: SimPlayer, keeper: SimPlayer) -> Vector2:

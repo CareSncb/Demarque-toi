@@ -143,6 +143,8 @@ func step(dt: float) -> void:
 	for p in state.players:
 		if p.is_keeper and state.in_play():
 			_guard_goal(p)
+			if not (p.is_human and controller.active):
+				_claim_cross(p)
 		if _sliding(p):
 			_slide_step(p, dt)
 		elif duels.grounded(p):
@@ -284,6 +286,41 @@ func _guard_goal(p: SimPlayer) -> void:
 	p.desired_speed = p.vel.length()
 	p.set_action("dive", state.clock)
 	state.log_event("dive", p.team, p.id, {"high": ghost.height > 1.0, "side": p.skill_side})
+
+
+# A high ball from the other team dropping into the keeper's zone: he comes
+# for it when he can be there in time (read once, then committed).
+func _claim_cross(p: SimPlayer) -> void:
+	var ball := state.ball
+	if p.dives_until > state.clock or not cfg.flag("keeper_hands_in_area"):
+		return
+	if state.carrier_id >= 0 or state.last_touch_team == p.team or state.last_touch_team < 0 or not ball.is_airborne():
+		p.claim_until = -1.0
+		return
+	if p.claim_until > state.clock:
+		p.target = p.claim_point
+		p.desired_speed = p.max_speed
+		return
+	if not state.pending_shot.is_empty():
+		return
+	var goal := state.own_goal(p.team)
+	var sample := cfg.t("fixed_dt") * 2.0
+	var path := ball.predict_path(cfg, cfg.t("claim_horizon"), sample)
+	for i in path.size():
+		var point := path[i]
+		var spot := Vector2(point.x, point.y)
+		if point.z < cfg.t("claim_min_height") or point.z > cfg.t("keeper_high_reach"):
+			continue
+		if spot.distance_to(goal) > cfg.t("claim_range") or not state.in_own_area(p.team, spot):
+			continue
+		var t := (i + 1) * sample
+		if p.pos.distance_to(spot) / p.max_speed + p.reaction * 0.5 <= t:
+			p.claim_point = spot
+			p.claim_until = state.clock + t + 0.35
+			p.target = spot
+			p.desired_speed = p.max_speed
+			state.log_event("claim_go", p.team, p.id, {"x": spot.x, "y": spot.y})
+			return
 
 
 func _sliding(p: SimPlayer) -> bool:
@@ -670,6 +707,10 @@ func _contacts() -> void:
 		if hands:
 			reach = cfg.t("keeper_set_reach")
 			max_height = 1.52
+			if p.claim_until > state.clock:
+				# Arms up for the high ball he came for.
+				max_height = cfg.t("keeper_high_reach")
+				reach = maxf(reach, cfg.t("claim_reach"))
 			if p.dives_until > state.clock:
 				var age := state.clock - p.action_time
 				var extend := smoothstep(0.0, p.save_lead, age) * (1.0 - smoothstep(p.save_lead, p.save_lead + 0.30, age))
@@ -704,8 +745,13 @@ func _contacts() -> void:
 	if _intended_child(best):
 		var rules: Dictionary = cfg.tuning.child_pass
 		chance = 1.0 if engine.pressure_on(best) < float(rules.free_pressure) else maxf(chance, float(rules.control_floor))
+	var aerial := hands and not shot_on and best.claim_until > state.clock and ball.height > cfg.t("claim_min_height") * 0.8
+	if aerial:
+		# A cross is easier to hold than a shot; he punches what he cannot hold.
+		chance = clampf(cfg.t("claim_catch") + best.skill * 0.08 - maxf(0.0, relative - 10.0) * cfg.t("save_speed_penalty"), 0.5, 0.98)
 	if state.rng.randf() < chance:
-		_take_control(best, hands and shot_on)
+		_take_control(best, hands and (shot_on or aerial))
+		best.claim_until = -1.0
 	else:
 		# Miscontrol or parried shot: the ball bounces off, weaker and deflected.
 		var out := ball.vel * 0.35
@@ -726,6 +772,13 @@ func _contacts() -> void:
 			if best.dives_until <= state.clock:
 				best.set_action("save", state.clock)
 			state.log_event("save", best.team, best.id, {"parried": true})
+		elif aerial:
+			var away := (ball.pos - state.own_goal(best.team)).normalized()
+			ball.vel = away * cfg.t("punch_speed")
+			ball.vz = cfg.t("punch_lift")
+			best.claim_until = -1.0
+			best.set_action("save", state.clock)
+			state.log_event("punch", best.team, best.id)
 		else:
 			best.set_action("miscontrol", state.clock)
 			state.log_event("miscontrol", best.team, best.id)
@@ -785,7 +838,10 @@ func _take_control(p: SimPlayer, saved_shot: bool) -> void:
 		ball.place(p.pos + p.facing * 0.33)
 		if p.dives_until <= state.clock:
 			p.set_action("save", state.clock)
-		state.log_event("save", p.team, p.id, {"parried": false})
+		if state.pending_shot.is_empty():
+			state.log_event("claim", p.team, p.id)
+		else:
+			state.log_event("save", p.team, p.id, {"parried": false})
 	else:
 		if p.action != "tackle" or state.clock - p.action_time > 0.20:
 			p.set_action("control", state.clock)
@@ -887,6 +943,7 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	for member in state.players:
 		member.has_gloves_on_ball = false
 		member.dives_until = -1.0
+		member.claim_until = -1.0
 		member.call_until = -1.0
 		member.challenge_until = -1.0
 		member.evade_at = -1.0
