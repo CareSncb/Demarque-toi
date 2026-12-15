@@ -24,6 +24,7 @@
     "save": ["save"],
     "goal": ["whistle_short", "cheer"],
     "shot_missed": ["ooh"],
+    "woodwork": ["post", "ooh"],
     "half_time": ["whistle_double"],
     "full_time": ["whistle_long"]
   },

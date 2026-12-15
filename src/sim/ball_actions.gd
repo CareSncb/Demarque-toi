@@ -123,6 +123,25 @@ func _send(p: SimPlayer, point: Vector2, speed: float, receiver_id: int, guided 
 		"lane": snappedf(lane, 0.01)})
 
 
+## Curl (rad/s) of a shot from `origin` to `aim`: from a wide angle toward
+## the far side, a skilled player may bend it (chance `curl_chance` x skill,
+## drawn with `roll`). Sign chosen so the ball starts outside the target and
+## turns back in. 0 for a straight shot.
+func curl_for(origin: Vector2, aim: Vector2, speed: float, skill: float, roll: float) -> float:
+	if absf(origin.y) < cfg.t("curl_min_width") or absf(aim.y) < 0.3 or signf(aim.y) == signf(origin.y):
+		return 0.0
+	if roll > cfg.t("curl_chance") * skill:
+		return 0.0
+	var dir := origin.direction_to(aim)
+	var amount := cfg.t("curl_amount")
+	var half := amount * origin.distance_to(aim) / speed * 0.5
+	for sign: float in [1.0, -1.0]:
+		var start := dir.rotated(-sign * half)
+		if signf(start.y - dir.y) == signf(aim.y):
+			return sign * amount
+	return 0.0
+
+
 ## Shoots at `aim` (a point on the goal line).
 func shoot(p: SimPlayer, aim: Vector2, first_time := false) -> bool:
 	if not can_kick(p):
@@ -134,15 +153,20 @@ func shoot(p: SimPlayer, aim: Vector2, first_time := false) -> bool:
 	if first_time:
 		lift *= 0.52
 	var curl := state.rng.randf_range(-0.25, 0.25)
+	var bend := curl_for(origin, aim, speed, p.skill, state.rng.randf())
+	if bend != 0.0:
+		# Enroulée: start outside the far post and let the spin bring it back.
+		curl = bend
+		dir = dir.rotated(-bend * origin.distance_to(aim) / speed * 0.5)
 	p.facing = dir
 	state.ball.kick(dir, speed, lift, curl)
 	_after_strike(p)
-	state.pending_shot = {"from": p.id, "team": p.team, "time": state.clock}
+	state.pending_shot = {"from": p.id, "team": p.team, "time": state.clock, "curl": bend != 0.0}
 	if first_time:
 		state.pending_shot["first_time"] = true
 	state.pending_pass = {}
 	p.set_action("shot", state.clock)
-	state.log_event("shot", p.team, p.id, {"x": p.pos.x, "y": p.pos.y})
+	state.log_event("shot", p.team, p.id, {"x": p.pos.x, "y": p.pos.y, "curl": bend != 0.0})
 	return true
 
 

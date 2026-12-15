@@ -167,7 +167,11 @@ func step(dt: float) -> void:
 		if _guided(carrier):
 			_guide_ball(carrier, dt)
 		else:
+			var hits := state.ball.frame_hits
 			state.ball.step(dt, cfg)
+			if state.ball.frame_hits != hits:
+				state.log_event("woodwork", state.last_touch_team, state.last_touch_id, {"kind": state.ball.last_frame,
+					"x": state.ball.pos.x, "y": state.ball.pos.y, "h": snappedf(state.ball.height, 0.01)})
 		_contacts()
 		duels.deflect_ball(_sliding)
 		_check_possession()

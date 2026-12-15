@@ -11,6 +11,13 @@
   "bounce_friction": 0.8,
   "min_bounce_speed": 1.2,
   "spin_decay": 0.6,
+  "ball_radius": 0.105,
+  "frame_radius": 0.05,
+  "frame_restitution": 0.65,
+  "frame_friction": 0.85,
+  "curl_min_width": 2.5,
+  "curl_chance": 0.5,
+  "curl_amount": 1.0,
 
   "player_base_speed": 5.0,
   "accel": 7.0,

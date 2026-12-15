@@ -70,6 +70,10 @@ func record(event: Dictionary, state: MatchState) -> void:
 			if p != null:
 				_impact_at = event.t
 				_impact = Vector3(p.pos.x, 0.05, p.pos.y)
+		"woodwork":
+			# A puff where the ball met the post or the bar.
+			_impact_at = event.t
+			_impact = Vector3(float(event.x), float(event.get("h", 0.0)) + 0.05, float(event.y))
 		"goal":
 			shot_at = -100.0
 			goal_at = event.t

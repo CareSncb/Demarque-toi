@@ -33,6 +33,8 @@ func _init() -> void:
 	_save("reward", _notes([[523.25, 0.1], [659.25, 0.1], [783.99, 0.1], [1046.5, 0.1], [783.99, 0.1], [1046.5, 0.45]], 0.35, "bell"))
 	_save("click", _notes([[880.0, 0.035]], 0.25, "sine"))
 	_save("menu_music", _music())
+	# Last, so the random draws of the sounds above stay the same.
+	_save("post", _mix([_kick(0.1, 200.0, 90.0, 0.7, 0.4), _clang(1.0)]))
 	quit()
 
 
@@ -52,6 +54,21 @@ func _save(name: String, samples: PackedFloat32Array) -> void:
 	wav.data = data
 	var path := ProjectSettings.globalize_path(OUT + name + ".wav")
 	print(name, " ", snappedf(samples.size() / float(RATE), 0.01), " s -> ", error_string(wav.save_to_wav(path)))
+
+
+## The ball on the goal frame: a metal ring (inharmonic partials, fast decay).
+func _clang(length: float) -> PackedFloat32Array:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var partials := [[523.0, 0.5, 5.0], [1312.0, 0.35, 7.0], [2141.0, 0.22, 10.0], [3027.0, 0.12, 14.0]]
+	for i in n:
+		var t := float(i) / RATE
+		var s := 0.0
+		for part: Array in partials:
+			s += sin(TAU * float(part[0]) * t) * float(part[1]) * exp(-t * float(part[2]))
+		out[i] = s * minf(1.0, t / 0.002) * 0.8
+	return out
 
 
 ## A ball touch: a falling low tone (the thump) and a short click.

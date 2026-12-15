@@ -41,7 +41,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 25 | Dribbles, gestes techniques, réactions des défenseurs | Fait | `bilan-dribbles25.md` |
 | 26 | IA collective — partie 1 (attaquant, appels, passes dans la course) | Fait | `bilan-collectif26.md` |
 | 26b | IA collective — partie 2 (styles d'équipe selon la difficulté, bloc, marquage stable) | Fait (gains limités) | `bilan-collectif26.md` |
-| 27 | Physique du ballon | À faire | — |
+| 27 | Physique du ballon (poteaux, barre, frappes enroulées) | Fait | `bilan-ballon27.md` |
 | 28 | Gardiens | À faire | — |
 | 29 | Graphismes | À faire | — |
 | 30 | Caméra | À faire | — |
@@ -114,6 +114,19 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   Forcer un style : `tuning.team_style_home` / `team_style_away`.
 - Mesures longues : `measure_team.gd -- --part=ai --seeds=3,7,...` ; les
   résultats d'une seule graine varient beaucoup, comparer sur 12 matchs.
+
+## Lot 27 — repères techniques
+
+- Cadre : `BallPhysics._hit_frame` (appelé dans `step` près des lignes de
+  but), `_first_contact` (cercle contre point mobile). Compteurs
+  `frame_hits` / `last_frame` sur le ballon ; `MatchManager` logue
+  `woodwork`. Réglages `ball_radius`, `frame_radius`, `frame_restitution`,
+  `frame_friction`.
+- Enroulées : `BallActions.curl_for(origin, aim, speed, skill, roll)` ;
+  réglages `curl_min_width`, `curl_chance`, `curl_amount`.
+- Son `post` : `tools/make_sounds.gd` (toujours ajouter les nouveaux sons en
+  dernier pour ne pas changer les tirages des autres).
+- Mesure : `tools/measure_ball.gd -- --seeds=...`.
 
 ## Contenu attendu des lots suivants (cahier des charges)
 
