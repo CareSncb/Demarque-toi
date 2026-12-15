@@ -156,6 +156,28 @@
     "match_line": "%s · %s · score %s",
     "back": "Retour"
   },
+  "daily": {
+    "title": "Défi du jour",
+    "free": "Défis libres",
+    "free_tip": "6 situations, quand tu veux",
+    "todo": "3 situations · série : %d jour(s)",
+    "done_row": "Fait aujourd'hui : %d étoiles · série : %d jour(s)",
+    "done": "Défi du jour réussi ! Série : %d jour(s)",
+    "try_again": "Défi du jour : il faut %d étoiles. Tu peux réessayer !"
+  },
+  "player": {
+    "button": "Mon joueur",
+    "title": "Mon joueur",
+    "hair": "Coiffure",
+    "hair_color": "Cheveux",
+    "skin": "Peau",
+    "accessory": "Accessoire",
+    "need_trophies": "%d trophées",
+    "need_daily": "%d défis du jour",
+    "rewards": "Gagne des trophées et des défis du jour pour en débloquer d'autres.",
+    "back": "‹ Retour",
+    "accessories": {"none": "Aucun", "headband": "Bandeau", "wristbands": "Poignets", "nose_tape": "Bande nez", "captain_band": "Capitaine"}
+  },
   "trophies": {
     "title": "Ma vitrine",
     "count": "%d sur %d gagnés",

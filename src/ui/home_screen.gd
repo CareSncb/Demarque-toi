@@ -17,6 +17,8 @@ signal progress_requested
 signal championship_requested(first_name: String, role: String)
 ## Emitted when the child opens "Ma vitrine".
 signal showcase_requested
+## "Mon joueur" pressed.
+signal player_requested
 ## The "Espace parent" button (the PIN comes next).
 signal parent_requested
 
@@ -34,6 +36,7 @@ var play_button: Button
 var progress_button: Button
 var championship_button: Button
 var showcase_button: Button
+var player_button: Button
 var parent_button: Button
 ## The mode buttons by mode: "learn", "train", "challenge", "moments".
 var mode_buttons: Dictionary = {}
@@ -177,6 +180,12 @@ func _ready() -> void:
 		_remember()
 		progress_requested.emit())
 	bottom.add_child(progress_button)
+	player_button = _button(GameData.text("player.button"), Color("#0c2743"), Color("#83f3db"), 43, 16)
+	player_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	player_button.pressed.connect(func() -> void:
+		_remember()
+		player_requested.emit())
+	bottom.add_child(player_button)
 	showcase_button = _button(GameData.text("trophies.title"), Color("#0c2743"), Color("#83f3db"), 43, 16)
 	showcase_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	showcase_button.pressed.connect(func() -> void:
@@ -341,10 +350,6 @@ func _on_play() -> void:
 
 
 func _on_mode(mode: String) -> void:
-	if mode == "challenge":
-		var child_name := _remember()
-		mode_requested.emit(child_name, picker.selected, "challenge", "")
-		return
 	open_list(mode)
 
 
@@ -428,6 +433,16 @@ func open_list(mode: String) -> void:
 			for theme in ExerciseSession.themes_for(_situations, role):
 				var text := "%s\n%s" % [GameData.text("modes.themes.%s.name" % theme), GameData.text("modes.themes.%s.tip" % theme)]
 				_add_row(text, Color("#2fbf71"), true, "train", theme)
+		"challenge":
+			# The day's challenge (once a day, a series of days) and free ones.
+			list_title.text = GameData.text("modes.challenge")
+			var date := DailyChallenge.today()
+			var daily := DailyChallenge.status(save.load_profile(), date)
+			var status := GameData.text("daily.todo") % int(daily["streak"])
+			if bool(daily["done_today"]):
+				status = GameData.text("daily.done_row") % [int(daily["stars_today"]), int(daily["streak"])]
+			_add_row("%s\n%s" % [GameData.text("daily.title"), status], Color("#8b5cf6"), true, "challenge", "daily:" + date)
+			_add_row("%s\n%s" % [GameData.text("daily.free"), GameData.text("daily.free_tip")], Color("#5b3fb0"), true, "challenge", "")
 		"moments":
 			list_title.text = GameData.text("modes.choose_moment")
 			var saved := moments.load_moments()

@@ -1,0 +1,113 @@
+extends "res://tests/unit/unit_test.gd"
+## Lot 32: the day's challenge (local, the same all day, a series of days)
+## and the child's own player (choices, rewards that open with trophies and
+## daily challenges, the same look in the match).
+
+const PROFILE := "user://test_look_profile.json"
+const TROPHIES := "user://test_look_trophies.json"
+
+
+func before_each() -> void:
+	for path: String in [PROFILE, TROPHIES]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_the_day_gives_the_series() -> void:
+	assert_eq(DailyChallenge.seed_for("2026-12-15"), 20261215, "seed from the date")
+	assert_eq(DailyChallenge.yesterday("2026-03-01"), "2026-02-28", "the day before")
+	assert_eq(DailyChallenge.yesterday("2027-01-01"), "2026-12-31", "across the year")
+	var data := GameData.read("situations.json")
+	var a := ExerciseSession.ids_for(data, "challenge", "", "LEFT", DailyChallenge.seed_for("2026-12-15"))
+	var b := ExerciseSession.ids_for(data, "challenge", "", "LEFT", DailyChallenge.seed_for("2026-12-15"))
+	var c := ExerciseSession.ids_for(data, "challenge", "", "LEFT", DailyChallenge.seed_for("2026-12-16"))
+	assert_eq(a, b, "the same situations all day")
+	note("15/12: %s / 16/12: %s" % [str(a.slice(0, 3)), str(c.slice(0, 3))])
+	assert_true(a.slice(0, 3) != c.slice(0, 3), "another series the next day")
+
+
+func test_a_series_of_days() -> void:
+	var profile := {}
+	var need := int(PlayerLook.rewards()["daily_stars_to_count"])
+	var s := DailyChallenge.finish(profile, "2026-12-14", need - 1, need)
+	assert_eq(int(s["done"]), 0, "not enough stars: not counted")
+	assert_true(bool(s["done_today"]), "but played")
+	s = DailyChallenge.finish(profile, "2026-12-14", need, need)
+	assert_eq([int(s["done"]), int(s["streak"])], [1, 1], "played again with enough stars")
+	s = DailyChallenge.finish(profile, "2026-12-14", 9, need)
+	assert_eq(int(s["done"]), 1, "once a day only")
+	assert_eq(int(s["stars_today"]), 9, "the best of the day is kept")
+	s = DailyChallenge.finish(profile, "2026-12-15", need, need)
+	assert_eq(int(s["streak"]), 2, "the next day: a series of 2")
+	assert_eq(int(DailyChallenge.status(profile, "2026-12-16")["streak"]), 2, "still running the day after")
+	assert_eq(int(DailyChallenge.status(profile, "2026-12-17")["streak"]), 0, "a missed day breaks it")
+	s = DailyChallenge.finish(profile, "2026-12-18", need, need)
+	assert_eq([int(s["streak"]), int(s["best_streak"]), int(s["done"])], [1, 2, 3], "a new series, the best kept")
+
+
+func test_rewards_open_with_trophies_and_days() -> void:
+	assert_true(PlayerLook.is_open("accessory", "headband", 0, 0), "a headband from the start")
+	assert_false(PlayerLook.is_open("accessory", "captain_band", 3, 0), "the captain's band needs more trophies")
+	assert_true(PlayerLook.is_open("accessory", "captain_band", 4, 0), "and opens with them")
+	assert_false(PlayerLook.is_open("hair_color", "#d6ff42", 99, 6), "special hair colours need daily challenges")
+	assert_true(PlayerLook.is_open("hair_color", "#d6ff42", 0, 7), "and open with them")
+	var base := {"hair": "spiky", "skin": 1}
+	var chosen := {"look": {"hair": "curly", "skin": 3, "accessory": "captain_band", "hair_color": "#2a1f33", "x": 1}}
+	var look := PlayerLook.merged(base, chosen, 0, 0)
+	assert_eq(look["hair"], "curly", "his hair")
+	assert_eq(look["skin"], 3, "his skin")
+	assert_false(look.has("accessory"), "a locked accessory is not worn")
+	assert_false(look.has("x"), "unknown choices are ignored")
+	assert_eq(PlayerLook.merged(base, {"look": {"hair": "nope"}}, 0, 0)["hair"], "spiky", "a wrong value keeps the base")
+
+
+func test_the_player_screen_dresses_and_saves() -> void:
+	var screen := PlayerScreen.new()
+	screen.save.path = PROFILE
+	screen.trophies.path = TROPHIES
+	tree.root.add_child(screen)
+	assert_eq((screen.buttons["hair"] as Dictionary).size(), PlayerData.HAIR_STYLES.size(), "every haircut")
+	assert_true((screen.buttons["accessory"]["captain_band"] as Button).disabled, "locked without trophies")
+	screen.choose("hair", "braids")
+	screen.choose("skin", 2)
+	screen.choose("accessory", "captain_band")
+	var saved: Dictionary = SaveSystem.read_json(PROFILE)
+	var kept: Dictionary = saved["look"]
+	assert_eq([kept.get("hair"), int(kept.get("skin", -1)), kept.has("accessory")], ["braids", 2, false],
+		"kept in the profile, the locked one refused")
+	assert_eq(screen.shown_look()["hair"], "braids", "shown")
+	screen.free()
+
+
+func test_the_match_shows_his_own_player() -> void:
+	var save := SaveSystem.new()
+	save.path = PROFILE
+	save.save_profile({"first_name": "Léa", "role": "LEFT", "look": {"hair": "mohawk", "hair_color": "#a8692e", "skin": 3}})
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.save.path = PROFILE
+	screen.trophies.path = TROPHIES
+	screen.championship.path = "user://test_look_league.json"
+	screen.history.path = "user://test_look_history.json"
+	screen.moments.path = "user://test_look_moments.dat"
+	screen.configure("Léa", "LEFT", 4)
+	tree.root.add_child(screen)
+	var child := screen.manager.human()
+	var look: Dictionary = screen.avatars[child.id].rig._look
+	assert_eq([look.get("hair"), look.get("hair_color"), look.get("skin")], ["mohawk", "#a8692e", 3], "his choices on the pitch")
+	screen.free()
+
+
+func test_the_daily_challenge_is_three_situations_of_the_day() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.save.path = PROFILE
+	screen.trophies.path = TROPHIES
+	screen.moments.path = "user://test_look_moments.dat"
+	screen.configure("Léa", "LEFT", 123)
+	screen.configure_mode("challenge", "daily:2026-12-15")
+	tree.root.add_child(screen)
+	var data := GameData.read("situations.json")
+	assert_true(screen.is_daily(), "the day's challenge")
+	assert_eq(screen.session.count(), int(data["daily_length"]), "a short series")
+	var expected := ExerciseSession.ids_for(data, "challenge", "", "LEFT", 20261215).slice(0, int(data["daily_length"]))
+	assert_eq(Array(screen.session.ids), expected, "the situations of that day, whatever the match seed")
+	screen.free()

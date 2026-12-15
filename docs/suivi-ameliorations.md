@@ -47,7 +47,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 29b | Graphismes — partie 2 (tissus, crampons, éclairage, pelouse, gestes des entraîneurs) | À faire | — |
 | 30 | Caméra (ralentis but/poteau, ouverture, présentation des équipes) | Fait | `bilan-camera30.md` |
 | 31 | Audio (cris des coéquipiers, ambiance dynamique, rebonds, applaudissements) | Fait | `bilan-audio31.md` |
-| 32 | Progression | À faire | — |
+| 32 | Progression (défi du jour, Mon joueur, récompenses cosmétiques) | Fait | `bilan-progression32.md` |
 | 33 | Finition et optimisation | À faire | — |
 
 ## Lot 24 — repères techniques
@@ -183,6 +183,20 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Preuve sonore : `--record_audio=<wav absolu>` avec `--capture`.
 - Le mode `--write-movie` de Godot s'arrête quand l'écran passe en paysage :
   ne pas l'utiliser pour le match.
+
+## Lot 32 — repères techniques
+
+- Défi du jour : `DailyChallenge` (date locale → graine, série dans le
+  profil `daily`), `MatchScreen.is_daily()` pour l'option `daily:<date>`,
+  longueur `daily_length` dans `data/situations.json`.
+- Apparence : `PlayerLook.merged(base, profile, trophées, jours)` est la
+  seule porte d'entrée (écran et match). Récompenses dans
+  `data/rewards.json`.
+- `PlayerScreen` : un personnage remplacé est retiré de la scène, puis
+  libéré dans `_exit_tree` (le libérer tout de suite donne des erreurs
+  « material is null »).
+- Les nombres lus en JSON reviennent en flottants (`2.0`) : convertir avant
+  de comparer.
 
 ## Contenu attendu des lots suivants (cahier des charges)
 

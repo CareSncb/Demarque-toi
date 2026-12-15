@@ -8,6 +8,7 @@ extends Node
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --pattern=<kind> --after=<s> --close_up=1] (stop at a sim event, film its player)
 ##      [--record_audio=<wav>] (keep the game's sound until the capture)
+##      [--screen=player --look=hair:curly,hair_color:#c4472b,skin:2,accessory:headband --rewards=<trophies>,<days>]
 ##      [--until=goal --in_replay=<s>] (stop inside the goal's slow-motion replay, <s> before the goal)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
@@ -45,6 +46,8 @@ func _ready() -> void:
 		_show_progress()
 	elif String(_args.get("screen", "home")) == "showcase":
 		_show_showcase()
+	elif String(_args.get("screen", "home")) == "player":
+		_show_player()
 	elif String(_args.get("screen", "home")) == "pin":
 		_show_pin()
 	elif String(_args.get("screen", "home")) == "parent":
@@ -89,6 +92,7 @@ func _show_home() -> void:
 	home.mode_requested.connect(_start_mode)
 	home.progress_requested.connect(_show_progress)
 	home.showcase_requested.connect(_show_showcase)
+	home.player_requested.connect(_show_player)
 	home.parent_requested.connect(_show_pin)
 	home.championship_requested.connect(func(first_name: String, role: String) -> void:
 		_child_name = first_name
@@ -107,6 +111,39 @@ func _show_progress() -> void:
 	add_child(progress)
 	progress.back_pressed.connect(_show_home)
 	_screen = progress
+
+
+## "Mon joueur": the child dresses his player.
+func _show_player() -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
+	var screen := PlayerScreen.new()
+	if _args.has("look"):
+		# Captures: --look=hair:curly,skin:2 on a separate profile (and
+		# --rewards=<trophies>,<daily days> to open the locked ones).
+		screen.save.path = "user://capture_look_profile.json"
+		screen.trophies.path = "user://capture_look_trophies.json"
+		var profile := screen.save.load_profile()
+		profile.erase("look")
+		if _args.has("rewards"):
+			var parts := String(_args["rewards"]).split(",")
+			var days := {}
+			for i in int(parts[1]):
+				days["2026-01-%02d" % (i + 1)] = 9
+			profile["daily"] = {"done": int(parts[1]), "days": days}
+			var earned := {}
+			for i in int(parts[0]):
+				earned["capture_%d" % i] = {"count": 1}
+			SaveSystem.write_json(screen.trophies.path, {"earned": earned})
+		screen.save.save_profile(profile)
+	add_child(screen)
+	if _args.has("look"):
+		for pair: String in String(_args["look"]).split(","):
+			var kv := pair.split(":")
+			screen.choose(kv[0], int(kv[1]) if kv[0] == "skin" else kv[1])
+	screen.back_pressed.connect(_show_home)
+	_screen = screen
 
 
 func _show_showcase() -> void:

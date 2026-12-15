@@ -78,6 +78,7 @@
 
   "training_length": 5,
   "challenge_length": 6,
+  "daily_length": 3,
   "challenge_lead_in": 1.0,
   "challenge_outcome": 3.5,
 

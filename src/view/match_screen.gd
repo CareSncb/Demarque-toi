@@ -65,6 +65,7 @@ var _replay_label: Label
 var _skip_button: Button
 
 ## "match" (friendly match), "learn", "train", "challenge" or "moment".
+## A challenge with option "daily:<date>" is the day's challenge.
 var mode := "match"
 ## The lesson, the theme, or the index of the saved moment.
 var option := ""
@@ -105,6 +106,8 @@ var _others_cancel := {"stop": false}
 var _league_done: Dictionary = {}
 ## The trophies won during this screen (shown in the end panels).
 var new_trophies: Array[String] = []
+## The day's challenge result once finished (DailyChallenge.status).
+var daily_result := {}
 ## Match events waiting for the view to reach them, to be heard (not before
 ## they are seen).
 var _sound_queue: Array[Dictionary] = []
@@ -135,7 +138,12 @@ func _ready() -> void:
 	var levels := progress.difficulty
 	time_scale = float(levels.level(level_index)["game_speed"])
 	if mode in ["learn", "train", "challenge"]:
-		var ids := ExerciseSession.ids_for(GameData.read("situations.json"), mode, option, role, seed)
+		var data := GameData.read("situations.json")
+		var ids := ExerciseSession.ids_for(data, mode, option, role, seed)
+		if is_daily():
+			# The day's challenge: the same short series all day, for everyone.
+			seed = DailyChallenge.seed_for(daily_date())
+			ids = ExerciseSession.ids_for(data, mode, "", role, seed).slice(0, int(data["daily_length"]))
 		if ids.is_empty():
 			mode = "match"
 		else:
@@ -220,6 +228,15 @@ func _ready() -> void:
 
 
 ## The two teams; in a championship match, team 1 wears the opponent's kit.
+## True for the challenge of the day (option "daily:2026-12-15").
+func is_daily() -> bool:
+	return mode == "challenge" and option.begins_with("daily:")
+
+
+func daily_date() -> String:
+	return option.substr(6)
+
+
 func _teams() -> Array[TeamData]:
 	var teams := GameData.teams()
 	teams[0].names = {"fr": Championship.club(_home_short)["name"]}
@@ -254,8 +271,13 @@ func _build_players() -> void:
 		if player == null:
 			player = team.players[0]
 		if p.is_human:
+			# His own player: his choices (Mon joueur) over his position's look.
+			var base: Dictionary = player.look if player else {}
+			var profile := save.load_profile()
+			var look := PlayerLook.merged(base, profile, PlayerLook.earned(trophies),
+				int(DailyChallenge.status(profile, DailyChallenge.today())["done"]))
 			player = PlayerData.from_dict({"id": "child", "number": player.number if player else 7,
-				"slot": p.role.to_lower(), "name": first_name, "look": player.look if player else {}})
+				"slot": p.role.to_lower(), "name": first_name, "look": look})
 			player.is_avatar = true
 		var avatar := MatchAvatar.new()
 		avatar.name = "Player%d" % p.id
@@ -660,6 +682,8 @@ func _finish_series() -> void:
 	var total := session.total_stars()
 	if mode == "learn":
 		progress.finish_lesson(option, total)
+	elif mode == "challenge" and is_daily():
+		daily_result = progress.finish_daily(daily_date(), total)
 	elif mode == "challenge":
 		progress.finish_challenges(total)
 	progress.save_now()
@@ -673,6 +697,12 @@ func _finish_series() -> void:
 	var level_text := GameData.text(key) % level_name
 	for id in new_trophies:
 		level_text += "\n" + GameData.text("trophies.new") % GameData.text("trophies.items.%s.name" % id)
+	if not daily_result.is_empty():
+		var needed := int(PlayerLook.rewards()["daily_stars_to_count"])
+		var line := GameData.text("daily.done") % int(daily_result["streak"])
+		if int(daily_result["stars_today"]) < needed:
+			line = GameData.text("daily.try_again") % needed
+		level_text = line + "\n" + level_text
 	if not new_trophies.is_empty():
 		_audio_play("reward")
 	new_trophies.clear()

@@ -67,10 +67,15 @@ func finish_challenges(total: int) -> void:
 	profile["challenge_best"] = maxi(total, int(profile.get("challenge_best", 0)))
 
 
+## Keeps the day's challenge result (see DailyChallenge). Returns its status.
+func finish_daily(date: String, total: int) -> Dictionary:
+	return DailyChallenge.finish(profile, date, total, int(PlayerLook.rewards()["daily_stars_to_count"]))
+
+
 ## Writes the profile (keeps the other fields, such as the first name).
 func save_now() -> void:
 	var current := save.load_profile()
-	for key: String in ["level", "recent", "exercises", "lessons", "challenge_best"]:
+	for key: String in ["level", "recent", "exercises", "lessons", "challenge_best", "daily"]:
 		if profile.has(key):
 			current[key] = profile[key]
 	save.save_profile(current)

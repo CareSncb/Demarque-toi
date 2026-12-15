@@ -1,0 +1,11 @@
+{
+  "_note": "Lot 32 : ce que l'enfant peut choisir pour son joueur. Les accessoires s'ouvrent avec les trophées gagnés (Ma vitrine), les couleurs de cheveux spéciales avec les défis du jour réussis. Tout est cosmétique : rien ne change le jeu.",
+  "hair_colors": {
+    "#2a1f33": 0, "#5a3a22": 0, "#a8692e": 0, "#e3c16f": 0, "#1c1c1c": 0,
+    "#c4472b": 1, "#3d7be0": 3, "#2fbf71": 5, "#d6ff42": 7
+  },
+  "accessories": {
+    "none": 0, "headband": 0, "wristbands": 1, "nose_tape": 2, "captain_band": 4
+  },
+  "daily_stars_to_count": 4
+}
