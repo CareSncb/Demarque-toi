@@ -20,6 +20,8 @@ const CLIPS := {
 	"stumble": {"state": "react_hit", "clip": "idle"},
 	"hurdle": {"state": "react_hit", "clip": "idle"},
 	"feint": {"state": "technique", "clip": "skill_elastico"},
+	# Dribble touch: a procedural overlay on the running clip (see MatchScreen).
+	"dribble": {"state": "run", "clip": "idle"},
 	"celebrate": {"state": "celebrate", "clip": ""},
 	"dejected": {"state": "dejected", "clip": ""},
 }

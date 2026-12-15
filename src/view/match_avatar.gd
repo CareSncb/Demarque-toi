@@ -34,6 +34,9 @@ var _stride_velocity := Vector2.ZERO
 var _stride_initialized := false
 var _plant_weight := 1.0
 ## Lot 24: a reaction layered on the running cycle (stumble, hurdle).
+## Gestures over which a dribble touch is still shown.
+const TOUCH_OVER: Array[String] = ["control", "miscontrol", "shield", "feint"]
+
 var reaction: Dictionary = {}
 var _reaction_local := Vector2.ZERO
 var _lean_weight := 0.0
@@ -122,6 +125,9 @@ func update_actions(view_time: float) -> void:
 			if view_time < float(plan["start"]) + float(plan["duration"]):
 				reaction = plan
 				_reaction_local = Vector2.ZERO
+				# The carrier stops shielding to play the ball on: back to running.
+				if plan["action"] == "dribble" and gesture.get("action", "") == "shield":
+					_busy_until = view_time
 		elif view_time >= float(plan["start"]):
 			if view_time < float(plan["start"]) + float(plan["duration"]):
 				gesture = plan
@@ -242,6 +248,8 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 				pose.stumble(_reaction_local, t, float(reaction.get("severity", 1.0)))
 			elif reaction.action == "hurdle":
 				pose.hurdle(t, float(reaction.get("side", 1.0)))
+			elif reaction.action == "dribble":
+				pose.touch(_time - float(reaction.contact_at), String(reaction.foot), ball, float(reaction.contact_at))
 		var age := _time - _brace_at
 		if age >= -0.115 and age < 0.075 and not holding:
 			var brace := smoothstep(-0.115, -0.01, age) * (1.0 - smoothstep(0.0, 0.075, age))
@@ -272,6 +280,10 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		pose.challenge(gesture, _time - float(gesture.contact_at), ball)
 	elif gesture["variant"] != "":
 		pose.strike(gesture, _time - float(gesture["contact_at"]))
+	# A touch while a reception, a shield or a feint is still on screen:
+	# the boot still goes to the ball.
+	if not gesture.is_empty() and reaction.get("action", "") == "dribble" and String(gesture.get("action", "")) in TOUCH_OVER:
+		pose.touch(_time - float(reaction.contact_at), String(reaction.foot), ball, float(reaction.contact_at))
 
 
 # Match the strike pose in the horizontal plane. The right boot is

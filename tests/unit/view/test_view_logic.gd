@@ -35,7 +35,8 @@ func test_animation_contact_lands_on_the_action() -> void:
 	assert_true(absf(contact - 10.0) <= 0.07, "the foot meets the ball within 70 ms of the real kick")
 	assert_true(float(plan["duration"]) >= 0.45 * animator.min_speedup - 0.001, "the clip is never sped up beyond the limit")
 	assert_eq(ActionAnimator.clip_for("dive"), "tech_save_dive", "a parried shot plays the dive")
-	assert_false(ActionAnimator.has_clip("dribble"), "a dribble touch stays in the running cycle")
+	# Lot 25: a dribble touch is an overlay on the running cycle, not a clip.
+	assert_eq(String(ActionAnimator.CLIPS["dribble"]["state"]), "run", "a dribble touch stays in the running cycle")
 
 
 func test_joystick_follows_what_the_child_sees() -> void:

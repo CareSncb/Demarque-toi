@@ -198,6 +198,33 @@ func challenge(plan: Dictionary, elapsed: float, ball: Vector3) -> void:
 	_reach_arm("l" if side > 0 else "r", Vector3(side * 0.55, 0.92, -0.12), weight * 0.7)
 
 
+## Dribble touch over the running clip: the boot of `foot` meets the ball at
+## the touch (age 0) with the inside of the foot, then lets it go.
+func touch(age: float, foot: String, ball: Vector3, contact_at: float) -> void:
+	var lead := GameData.view("touch_lead")
+	var follow := GameData.view("touch_follow")
+	var weight := smoothstep(-lead, -lead * 0.25, age) * (1.0 - smoothstep(0.0, follow, age))
+	if weight <= 0.0:
+		return
+	var side := 1.0 if foot == "left" else -1.0
+	# Track the ball until the touch, then keep the boot where it met it.
+	if age <= 0.0 or not is_equal_approx(float(_plants.get("touch_at", -1.0)), contact_at):
+		var local := sk.to_local(ball)
+		# Body still turning, ball behind it: no reach backwards.
+		if local.z < GameData.view("touch_min_ahead"):
+			_plants["touch_at"] = -1.0
+			return
+		# The inside of the boot meets the ball's near side, not its centre.
+		var near := Vector2(local.x, local.z).normalized() * GameData.view("touch_surface")
+		_plants["touch_toe"] = Vector3(clampf(local.x - near.x + side * 0.03, -0.32, 0.32), clampf(local.y, 0.06, 0.16), clampf(local.z - near.y, 0.12, 0.86))
+		_plants["touch_at"] = contact_at
+	if not _plants.has("touch_toe") or not is_equal_approx(float(_plants.get("touch_at", -1.0)), contact_at):
+		return
+	var toe: Vector3 = _plants["touch_toe"]
+	_leg("l" if side > 0 else "r", toe, -side * 0.42, weight)
+	_turn("spine_02", Vector3.UP, -side * 0.12, weight)
+
+
 ## The base clip supplies the turn and steps. Align the free boot to the
 ## live ball in skeleton space, leaving the planted leg on the original clip.
 func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
@@ -218,6 +245,11 @@ func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
 		# Keep the original root rotation, including the switch between the soles.
 		_turn("spine_01", Vector3.RIGHT, 0.23, weight)
 		return
+	if move == "body_feint":
+		# Shoulder dropped to the fake side, weight shifted, the ball untouched.
+		_turn("spine_02", Vector3.BACK, lean * 0.8, weight)
+		_brace("r" if side > 0 else "l", Vector3(-side * 0.30, 0.025, 0.18), weight * sin(t * PI), 0.3)
+		return
 	var arm := "r" if side > 0 else "l"
 	var upper := int(bones["upperarm_" + arm])
 	var outward := Vector3(-side, -0.5, 0.35 * fake)
@@ -231,17 +263,23 @@ func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
 	var arc := sin(sweep * PI)
 	var yaw := 0.0
 	match move:
+		"nutmeg":
+			# Poke with the toe, low, straight through the defender's legs.
+			toe.z = lerpf(0.18, 0.62, sweep)
+			toe.y = 0.06 + 0.03 * arc
+			toe.x *= 1.0 - sweep
+			yaw = 0.0
 		"stepover":
 			toe.x += side * lerpf(-0.15, 0.32, sweep)
 			toe.y += 0.30 * arc
 			toe.z += 0.14 * arc
 			yaw = side * arc * 0.56
-		"elastico":
+		"elastico", "hook_out":
 			toe.x += side * 0.14 * cos(sweep * PI)
 			toe.y += 0.05 * arc
 			toe.z -= 0.09
 			yaw = side * (0.50 - sweep)
-		"cutback":
+		"cutback", "hook_in":
 			toe.z = lerpf(0.48, -0.19, sweep)
 			toe.y += 0.19 * arc
 			toe.x = side * (0.18 + arc * 0.13)

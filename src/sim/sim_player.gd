@@ -8,6 +8,8 @@ var traits: Dictionary = {}
 var scanned_until := -1.0
 var assisted_by := -1
 var received_at := -100.0
+## Since when the AI carrier keeps the ball standing still (-1: not holding).
+var holding_since := -1.0
 var run_kind := ""
 var run_start := -100.0
 var run_origin := Vector2.ZERO
@@ -103,7 +105,7 @@ var job := "shape"
 var mark_id := -1
 ## Last visible action, for presentation and statistics: run, pass, shot,
 ## control, miscontrol, dribble, shield, tackle, beaten, save, dive, slide,
-## stumble, fall, hurdle.
+## stumble, fall, hurdle, and the moves of DribbleMoves.ACTIONS.
 var action := "idle"
 var action_time := 0.0
 
@@ -147,6 +149,24 @@ var evade_from := -1
 var evade_until := -1.0
 ## A restart taker that must pass (goal kick, corner).
 var must_pass := false
+## Lot 25 one-against-one moves (DribbleMoves): kind ("" when none), start,
+## end, whether the ball already went to the exit, exit direction, side
+## (+1 right of the run), defender id, next allowed decision.
+var move_kind := ""
+var move_start := -100.0
+var move_until := -1.0
+var move_released := false
+var move_exit := Vector2.ZERO
+var move_side := 1.0
+var move_against := -1
+var move_ready := -1.0
+var move_trigger := 0.0
+## Time of the last dribble touch.
+var touch_at := -100.0
+## A nutmegged defender: the ball may pass between his legs until then.
+var legs_open_until := -1.0
+## Foot of the last dribble touch: 1 right, -1 left.
+var touch_foot := -1.0
 
 
 ## Records a visible action.

@@ -166,7 +166,17 @@ func _press(p: SimPlayer) -> void:
 	if c == null:
 		return
 	var goal := state.own_goal(p.team)
-	_go(p, target_for(p, null, p.target)["point"], true)
+	var point: Vector2 = target_for(p, null, p.target)["point"]
+	var moves := actions.moves
+	if moves != null and not c.has_gloves_on_ball:
+		# Jockey: give ground to a fast runner, stand on his inside shoulder.
+		var run := c.vel.length()
+		if run > moves.d("jockey_speed") and c.vel.dot(c.pos.direction_to(p.pos)) > 0.0:
+			point += c.vel / run * (run - moves.d("jockey_speed")) * moves.d("jockey_back")
+		if absf(c.pos.y) > moves.d("show_outside_from"):
+			point.y -= signf(c.pos.y) * moves.d("show_outside")
+		point = engine.clamp_to_pitch(point, 0.5)
+	_go(p, point, true)
 	if c.has_gloves_on_ball:
 		return
 	if _slide_chance(p, c):
@@ -180,6 +190,10 @@ func _press(p: SimPlayer) -> void:
 		var ball_off := state.ball.pos.distance_to(c.pos) > cfg.t("hold_distance") + 0.15
 		var facing_away := c.facing.dot((goal - c.pos).normalized()) < -0.2
 		var eager := state.rng.randf() < 0.25 + (1.0 - p.skill) * 0.35
+		# Never dive in during a move: wait for the ball to leave the feet.
+		if moves != null and moves.active(c) and not c.move_released:
+			eager = false
+			facing_away = false
 		if ball_off or facing_away or eager:
 			p.wants_tackle = true
 			_go(p, state.ball.pos, true)
@@ -467,7 +481,12 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 		options.append({"kind": "clear", "value": 0.0})
 	if not p.must_pass:
 		var forward := Vector2(state.attack_sign(team), 0.0)
-		for degrees: float in [-70.0, -35.0, 0.0, 35.0, 70.0]:
+		# Held too long (cornered, a child standing in the way): turn back out.
+		var stuck := p.holding_since >= 0.0 and p.holding_since >= p.received_at and state.clock - p.holding_since > cfg.t("hold_patience")
+		var angles: Array[float] = [-70.0, -35.0, 0.0, 35.0, 70.0]
+		if stuck:
+			angles.append_array([-110.0, 110.0, 180.0])
+		for degrees: float in angles:
 			var dir := forward.rotated(deg_to_rad(degrees))
 			var point := p.pos + dir * 4.0
 			if absf(point.x) > cfg.half_length - 0.5 or absf(point.y) > cfg.half_width - 0.5:
@@ -476,13 +495,17 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			var gain := engine.threat(point, team) - here
 			var value := free * (cfg.t("w_dribble_base") + cfg.t("w_dribble_gain") * gain) - (1.0 - free) * loss
 			options.append({"kind": "dribble", "value": value, "dir": dir})
-		options.append({"kind": "hold", "value": cfg.t("w_hold") - pressure * 0.35})
+		options.append({"kind": "hold", "value": cfg.t("w_hold") - pressure * 0.35 - (cfg.t("hold_patience_penalty") if stuck else 0.0)})
 	if options.is_empty():
 		options.append({"kind": "hold", "value": 0.0})
 	return options
 
 
 func _apply(p: SimPlayer, choice: Dictionary) -> void:
+	if String(choice["kind"]) != "hold":
+		p.holding_since = -1.0
+	elif p.holding_since < 0.0 or p.holding_since < p.received_at:
+		p.holding_since = state.clock
 	match String(choice["kind"]):
 		"clear":
 			var side: float = choice.get("side", 1.0 if p.pos.y >= 0.0 else -1.0)

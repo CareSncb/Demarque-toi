@@ -169,3 +169,29 @@ func test_controls_and_difficulty_survive_a_saved_match() -> void:
 		game.run_seconds(3.0)
 	assert_false(copy.controller.active, "idle assistance resumed")
 	assert_eq(MatchSnapshot.capture(copy), MatchSnapshot.capture(assisted), "same full state including timers, RNG and rules")
+
+
+## Lot 25: a moment that starts during a throw-in or a corner is not over after
+## one second, and a replay where nothing was judged is not a success.
+func test_a_replay_starting_on_a_restart_is_played_out() -> void:
+	var checked := 0
+	for seed: int in [1, 7]:
+		var found := _first_error(seed)
+		if found.is_empty():
+			continue
+		var recorder: ReplayRecorder = found["recorder"]
+		var session := ReplaySession.new(recorder.clip_for(found["record"]), "play", found["record"])
+		var m := session.manager
+		var started_out := not m.state.in_play()
+		var dt := m.cfg.t("fixed_dt")
+		while not session.finished():
+			m.controller.set_move(Vector2.ZERO)
+			session.step(dt)
+		var result := session.result()
+		note("seed %d: started out of play %s, ended at %.1f s (window %.1f–%.1f), judged %.1f s" % [seed, started_out, m.state.clock, session.t_from, session.t_end, float(result["judged"])])
+		if started_out:
+			checked += 1
+		assert_true(m.state.clock >= float(found["record"]["t"]), "seed %d: played at least until the moment of the error" % seed)
+		if float(result["judged"]) <= 0.0:
+			assert_false(result["success"], "seed %d: nothing judged is not a success" % seed)
+	assert_true(checked >= 1, "at least one moment starts on a restart")

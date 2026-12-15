@@ -523,3 +523,35 @@ func test_keeper_dive_grip_and_recovery() -> void:
 				previous = gloves
 			assert_true(a.gesture.is_empty(), "ready again")
 	screen.free()
+
+
+## Lot 25: on a dribble touch the boot named by the simulation meets the ball.
+func test_dribble_touch_boot_meets_the_ball() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "LEFT", 21)
+	screen.save.path = "user://contact_profile.json"
+	tree.root.add_child(screen)
+	screen.time_scale = 1.0
+	var checked := 0
+	var nearest_ok := 0
+	var ball_r := GameData.view("ball_radius")
+	for step in 60 * 60:
+		if screen.bubble.waiting:
+			screen.resume_correction()
+		screen._process(1.0 / 60.0)
+		for a in screen.avatars:
+			var r: Dictionary = a.reaction
+			if String(r.get("action", "")) != "dribble" or absf(screen.view_time - float(r.contact_at)) >= 1.0 / 120.0:
+				continue
+			var ball := screen.ball_node.position
+			var planned := a.rig.anchor_position(String(r.foot) + "_foot").distance_to(ball) - ball_r
+			var other := a.rig.anchor_position(("left" if r.foot == "right" else "right") + "_foot").distance_to(ball) - ball_r
+			checked += 1
+			nearest_ok += int(planned <= other)
+			assert_true(planned < 0.25, "touching boot at the ball (%.3f m)" % planned)
+		if checked >= 8:
+			break
+	note("dribble touches checked %d, planned foot nearest %d" % [checked, nearest_ok])
+	assert_true(checked >= 4, "several touches seen")
+	assert_true(nearest_ok >= checked - 1, "the planned foot is the one at the ball")
+	screen.free()

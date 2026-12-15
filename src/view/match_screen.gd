@@ -1067,7 +1067,7 @@ func _play_sounds(child_velocity: Vector2, delta: float) -> void:
 func _gesture(p: SimPlayer) -> Dictionary:
 	var s := manager.state
 	var dt := manager.cfg.t("fixed_dt")
-	if p.action in ["stumble", "fall", "hurdle"]:
+	if p.action in ["stumble", "fall", "hurdle", "dribble"]:
 		return _reaction_plan(p)
 	var before := buffer.sample(p.action_time - dt)
 	var start: Vector3 = before["ball"]
@@ -1183,6 +1183,12 @@ func _reaction_plan(p: SimPlayer) -> Dictionary:
 			plan.overlay = true
 			plan.duration = float(duels.evade_seconds) + GameData.view("hurdle_extra_seconds")
 			plan.side = p.skill_side
+		"dribble":
+			# The boot meets the ball at the simulated touch.
+			plan.overlay = true
+			plan.foot = "right" if p.touch_foot > 0.0 else "left"
+			plan.start = p.action_time - GameData.view("touch_lead")
+			plan.duration = GameData.view("touch_lead") + GameData.view("touch_follow")
 	plan.full_duration = plan.duration
 	return plan
 

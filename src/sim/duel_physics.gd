@@ -326,7 +326,7 @@ func deflect_ball(sliding: Callable) -> void:
 		return
 	var limit := d("body_radius")
 	for p in state.players:
-		if p.has_gloves_on_ball or (p.id == state.last_touch_id and p.kick_cooldown > 0.0):
+		if p.has_gloves_on_ball or (p.id == state.last_touch_id and p.kick_cooldown > 0.0) or state.clock < p.legs_open_until:
 			continue
 		var is_sliding: bool = sliding.call(p)
 		if not (p.stun > 0.0 or is_sliding or p.kick_cooldown > 0.0 or grounded(p)):

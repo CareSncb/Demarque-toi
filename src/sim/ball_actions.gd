@@ -9,6 +9,7 @@ var cfg: SimConfig
 var engine: TacticalEngine
 ## Body contacts (set by MatchManager): fouls and balance after a tackle.
 var duels: DuelPhysics
+var moves: DribbleMoves
 
 
 func _init(match_state: MatchState, tactical: TacticalEngine) -> void:
@@ -145,12 +146,23 @@ func shoot(p: SimPlayer, aim: Vector2, first_time := false) -> bool:
 	return true
 
 
-## A small push ahead while running with the ball.
-func dribble_touch(p: SimPlayer, direction: Vector2) -> void:
-	var speed := maxf(p.vel.length(), 1.5) + cfg.t("touch_push")
-	state.ball.kick(direction, speed)
+## A push ahead while running with the ball, with the foot on the ball's side
+## (alternating). `exit` is the touch that ends a move: no new visible action.
+func dribble_touch(p: SimPlayer, direction: Vector2, exit := false) -> void:
+	var push := cfg.t("touch_push")
+	var dir := direction
+	if moves != null:
+		p.touch_foot = moves.next_foot(p, direction)
+		p.touch_at = state.clock
+		push = moves.touch_push(p, direction)
+		if not exit:
+			dir = moves.touch_direction(p, direction, p.touch_foot)
+	var speed := maxf(p.vel.length(), 1.5) + push
+	state.ball.kick(dir, speed)
 	p.kick_cooldown = cfg.t("touch_cooldown")
-	if p.action != "feint" or p.action_time < state.clock:
+	if exit:
+		return
+	if (p.action != "feint" or p.action_time < state.clock) and not (moves != null and moves.active(p)):
 		p.set_action("dribble", state.clock)
 
 

@@ -38,7 +38,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 |---|---|---|---|
 | 1–23 | Voir les bilans existants | Fait | `bilan*.md` |
 | 24 | Duels physiques, tacles glissés, réactions au contact | Fait | `bilan-duels24.md` |
-| 25 | Dribbles et feintes | À faire | — |
+| 25 | Dribbles, gestes techniques, réactions des défenseurs | Fait | `bilan-dribbles25.md` |
 | 26 | IA collective | À faire | — |
 | 27 | Physique du ballon | À faire | — |
 | 28 | Gardiens | À faire | — |
@@ -64,9 +64,74 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   `tools/demo_duels.gd` (ralenti, rendu fenêtré, pas en `--headless`).
 - Tests : `tests/unit/sim/test_duels.gd`.
 
+## Lot 25 — repères techniques
+
+- `src/sim/dribble_moves.gd` (`DribbleMoves`, créé par `attach_duels`) :
+  pied de chaque touche (`next_foot`, champ `touch_foot`), force de la touche
+  selon l'espace et la vitesse (`touch_push`), direction qui fait passer le
+  ballon d'un pied à l'autre (`touch_direction`), gestes de l'IA en un contre
+  un (`consider`, `choose`, `start`, `step`, `_release`), lecture ou non par
+  le défenseur (`reads`, `fool`), petit pont (`_nutmeg`, `legs_open_until`
+  pour que `DuelPhysics.deflect` laisse passer le ballon). Champs `move_*`
+  dans `SimPlayer`. Réglages : section `dribble_moves`.
+- `MatchManager` : `moves.consider/step` après `_think` ; un joueur de l'IA en
+  plein geste ne repense pas ; `_guide_ball` donne le pied des touches de
+  l'enfant (foulée), seulement ballon devant (`touch_front`).
+- `AIPlayerController._press` : recul face à un porteur lancé, fermeture de
+  l'axe, pas de tacle pendant la préparation d'un geste. `score_options` :
+  après `hold_patience` s de protection, options de demi-tour.
+- `ReplaySession` : joue au moins jusqu'au moment de l'erreur ; réussite
+  « ballon reçu » (`replay_min_with_ball`) si peu de temps jugé.
+- Affichage : `FootballPose.touch` (surcouche de course, aussi sur réception,
+  protection et feinte : `MatchAvatar.TOUCH_OVER`), poses `nutmeg`,
+  `body_feint`, `hook_in` / `hook_out` dans `FootballPose.duel`, clips dans
+  `duel_variants` de `data/view_tuning.json`.
+- Outils : `tools/measure_dribbles.gd` (`--part=sim` ou `--part=view`,
+  `--verbose=1`), `tools/demo_dribbles.gd` (fenêtré, `--only=<scène>`).
+- Tests : `tests/unit/sim/test_dribbles.gd`,
+  `test_screens.test_dribble_touch_boot_meets_the_ball`,
+  `test_replay.test_a_replay_starting_on_a_restart_is_played_out`.
+
+## Contenu attendu des lots suivants (cahier des charges)
+
+- **26 IA collective** : déplacements des dix joueurs, respect strict du poste,
+  attaquant vraiment en attaque, solutions de passe, appels en profondeur et
+  croisés, une-deux, triangles, pressing et couverture, marquage et
+  démarquage, transitions rapides, soutien au porteur, décisions selon les
+  espaces, meilleure prise en compte de l'enfant (passes qui anticipent sa
+  course), pas de regroupement autour du ballon, variété selon équipes et
+  difficultés.
+- **27 Physique du ballon** : roulement et frottement, rebonds, rotation,
+  frappes enroulées, trajectoires aériennes, déviations, contres, poteaux et
+  filets, synchronisation simulation/rendu.
+- **28 Gardiens** : sorties dans les pieds, face-à-face, fermeture des angles,
+  réflexes, double parade, sorties aériennes, lecture des centres, relances à
+  la main, dégagements au pied, repositionnement.
+- **29 Graphismes** : visages variés, cheveux, expressions, proportions
+  d'enfants, tissus et plis des maillots, crampons, gants, ombres de contact,
+  éclairage, pelouse, filets dynamiques, bancs, entraîneurs, spectateurs
+  animés, ambiance d'académie.
+- **30 Caméra** : retransmission dynamique, suivi joueur/ballon, zoom selon le
+  contexte, ralentis après les buts, replays, célébrations collectives,
+  entrée des joueurs, présentation des équipes, habillage.
+- **31 Audio** (gratuit, local, licences compatibles) : stade, public, pas,
+  impacts de ballon, sifflets, appels, encouragements, voix française et
+  néerlandaise, commentaires pédagogiques.
+- **32 Progression** : académie, entraînements techniques, exercices de
+  placement, défis du jour locaux, progression, championnat, coupes,
+  personnalisation, récompenses, statistiques, évaluation après match,
+  sauvegarde.
+- **33 Finitions** : bugs, collisions, animations, CPU/GPU, mémoire, menus,
+  chargements, manette, stabilité, version Android installable.
+
 ## Points ouverts
 
 - Pas de fichier de textes néerlandais (`data/strings_nl.json` absent) : le
   texte « Faute ! » n'existe qu'en français.
 - Les performances et le son restent à vérifier sur une Odin 2 réelle.
 - Le coach ne commente pas encore les fautes de l'enfant.
+- Petits ponts rares en match ; gestes de l'IA joués avec des clips existants
+  et des poses calculées (pas de capture de mouvement dédiée).
+- Au demi-tour brusque de l'enfant, le corps affiché tourne après la
+  simulation : quelques touches ne sont pas montrées (7 sur 171 mesurées).
+  À reprendre avec la caméra et les animations (lots 30 et 33).

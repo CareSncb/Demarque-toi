@@ -17,6 +17,7 @@ var human_id := -1
 var _assign_timer := 0.0
 ## Body contacts, falls, fouls and slide contacts (lot 24).
 var duels: DuelPhysics
+var moves: DribbleMoves
 
 
 ## Creates the 10 players and the kickoff. `human_role` ("" = all AI) is the
@@ -63,6 +64,8 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 func attach_duels() -> void:
 	duels = DuelPhysics.new(state)
 	actions.duels = duels
+	moves = DribbleMoves.new(state, actions)
+	actions.moves = moves
 
 
 ## The child's player, or null.
@@ -117,6 +120,11 @@ func step(dt: float) -> void:
 			if p.job != before[p.id]:
 				p.think_timer = minf(p.think_timer, p.reaction)
 	_think(dt)
+	if state.in_play():
+		var owner := state.carrier()
+		if owner != null:
+			moves.consider(owner)
+		moves.step()
 	for p in state.players:
 		if p.is_keeper and state.in_play():
 			_guard_goal(p)
@@ -178,6 +186,9 @@ func _think(dt: float) -> void:
 			continue
 		if p.is_human and controller.active and p.job != "take":
 			_drive_human(p, dt)
+			continue
+		# An AI carrier finishes his move before thinking again.
+		if moves.active(p) and not p.is_human:
 			continue
 		if _intended_child(p) and state.clock - float(state.pending_pass.time) < float(cfg.tuning.child_pass.prediction_seconds):
 			# Autopilot brakes to meet the pass. Manual input above always wins.
@@ -340,6 +351,10 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			controller.protecting = false
 			controller.skill_left = cfg.t("skill_duration")
 			p.set_action("cutback" if controller.last_heading.dot(heading) < cfg.t("reverse_cos") else "elastico", state.clock)
+			var cut_threat := nearest_threat(p)
+			if cut_threat != null:
+				state.log_event("skill", p.team, p.id, {"kind": p.action, "against": cut_threat.id})
+				moves.child_move(p, cut_threat, p.action)
 		controller.last_heading = heading
 		controller.flick_age = 0.0
 	var slider := _incoming_slide(p) if carrying else null
@@ -357,6 +372,10 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			var technique := "shield"
 			if not controller.protecting:
 				technique = "stepover" if heading.dot(towards) >= cfg.t("duel_front_cos") else "roulette"
+				# Contextual nutmeg: a defender lunging straight in front, legs apart.
+				var gap := p.pos.distance_to(threat.pos)
+				if heading.dot(towards) >= cfg.t("duel_front_cos") and gap < moves.d("nutmeg_range") and absf(heading.cross(threat.pos - p.pos)) < moves.d("nutmeg_width") and moves.lunging(threat):
+					technique = "nutmeg"
 				var side := heading.orthogonal()
 				if side.dot(threat.pos - p.pos) > 0.0:
 					side = -side
@@ -364,6 +383,8 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 				p.skill_side = signf(heading.cross(side))
 			p.set_action(technique, state.clock)
 			state.log_event("skill", p.team, p.id, {"kind": technique, "against": threat.id})
+			if technique != "shield":
+				moves.child_move(p, threat, technique)
 	var shielding := controller.skill_left > 0.0 and controller.protecting
 	var ramp := minf(1.0, controller.held / cfg.t("run_hold_seconds"))
 	p.target = p.pos if carrying and p.must_pass else p.pos + heading * cfg.t("arrive_radius")
@@ -518,6 +539,9 @@ func _carry_ball(dt: float) -> void:
 		return
 	if _guided(c):
 		return
+	if moves.active(c) and not c.move_released:
+		moves.guide(c, dt)
+		return
 	var dist := c.pos.distance_to(ball.pos)
 	if dist > cfg.t("touch_reach") + 0.4:
 		return
@@ -545,7 +569,17 @@ func _guide_ball(p: SimPlayer, dt: float) -> void:
 		if threat != null:
 			offset = p.pos.direction_to(threat.pos) * -cfg.t("carry_close")
 	else:
+		var previous := controller.stride
 		controller.stride = fmod(controller.stride + dt * lerpf(cfg.t("carry_walk_hz"), cfg.t("carry_run_hz"), speed), 2.0)
+		# The ball reaches furthest out at 0.5 (left of the run) and 1.5 (right):
+		# those are the touches, one foot after the other.
+		for peak: float in [0.5, 1.5]:
+			if (previous < peak and controller.stride >= peak) or (peak == 1.5 and previous > controller.stride and previous < peak):
+				p.touch_foot = -1.0 if peak == 0.5 else 1.0
+				# No touch shown while the ball is still coming round after a turn.
+				var in_front := (ball.pos - p.pos).dot(dir) > moves.d("touch_front")
+				if in_front and controller.skill_left <= 0.0 and not moves.active(p) and p.action in ["idle", "dribble", "run", "control", "miscontrol"] and state.clock - p.action_time > moves.d("child_touch_gap"):
+					p.set_action("dribble", state.clock)
 		var pulse := 0.5 - 0.5 * cos(TAU * controller.stride)
 		var reach := lerpf(cfg.t("carry_close"), cfg.t("carry_extended"), pulse * speed)
 		offset = dir * reach + dir.orthogonal() * sin(PI * controller.stride) * cfg.t("carry_side")
