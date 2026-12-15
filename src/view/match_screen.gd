@@ -48,6 +48,9 @@ var card: CoachCard
 var recorder: ReplayRecorder
 ## The situation being replayed (null during the real match).
 var replay: ReplaySession
+## Slow-motion replay waiting to start: {at (view time), t (moment), side
+## (which goal), kind ("goal" or "woodwork")}.
+var _goal_replay := {}
 
 var _accumulator := 0.0
 var _last_action_time: Array[float] = []
@@ -318,6 +321,13 @@ func _build_hud() -> void:
 	_banner.add_theme_color_override("font_color", RING_COLOR)
 	_banner.add_theme_color_override("font_outline_color", Color.BLACK)
 	_banner.add_theme_constant_override("outline_size", 14)
+	# Big outlined letters: a distance-field copy of the font draws each
+	# letter once for every size and outline (a plain one caches every size).
+	var banner_font := (load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf") as FontFile).duplicate() as FontFile
+	banner_font.multichannel_signed_distance_field = true
+	banner_font.msdf_pixel_range = 32
+	banner_font.msdf_size = 96
+	_banner.add_theme_font_override("font", banner_font)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.visible = false
 	layer.add_child(_banner)
@@ -351,6 +361,7 @@ func _build_hud() -> void:
 	_replay_label.add_theme_color_override("font_color", Color("#ffd23f"))
 	_replay_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_replay_label.add_theme_constant_override("outline_size", 10)
+	_replay_label.add_theme_font_override("font", _banner.get_theme_font("font"))
 	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_label.visible = false
 	layer.add_child(_replay_label)
@@ -508,10 +519,13 @@ func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary
 	else:
 		replay.guide_changed.connect(marker.show_hint)
 	controls.visible = replay_mode == "play"
-	_replay_label.text = GameData.text("coach.replay_banner_%s" % replay_mode)
+	var banner := String(record.get("kind", "goal")) if replay_mode == "goal" else replay_mode
+	_replay_label.text = GameData.text("coach.replay_banner_%s" % banner)
 	# What to look for: the whole sentence when watching, the short tip otherwise.
 	var code := String(record["code"])
-	if code.is_empty() and session != null:
+	if replay_mode == "goal":
+		pass
+	elif code.is_empty() and session != null:
 		bubble.show_message(GameData.text("modes.objectives.%s" % session.current["spec"]["objective"]), 1, "explain")
 	elif replay_mode == "watch":
 		bubble.show_message(GameData.text("coach.issues.%s.long" % code), int(record["level"]), "explain")
@@ -522,9 +536,31 @@ func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary
 	_reset_view()
 
 
+## The goal again, slowly, from behind the goal (the live match waits).
+func _start_goal_replay() -> void:
+	var goal_t := float(_goal_replay.t)
+	var clip := recorder.clip(goal_t - coach.cfg.t("goal_replay_before"), goal_t + coach.cfg.t("goal_replay_after"))
+	if clip.is_empty():
+		_goal_replay = {}
+		return
+	start_replay("goal", {"t": goal_t, "code": "", "kind": String(_goal_replay.get("kind", "goal")), "level": 0}, clip)
+	camera.cut()
+
+
 ## Back from a replay to the card, then to the real match.
 func _end_replay() -> void:
 	if replay == null:
+		return
+	if replay.mode == "goal":
+		# Straight back to the live match (the kickoff), no card.
+		replay = null
+		manager = _live
+		_goal_replay = {}
+		marker.show_hint({})
+		controls.visible = session == null and mode != "moment"
+		_replay_label.visible = false
+		_skip_button.visible = false
+		_reset_view()
 		return
 	var result: Dictionary = replay.result() if replay.mode == "play" else {}
 	if not result.is_empty() and session == null:
@@ -750,6 +786,11 @@ func _leave() -> void:
 	quit_requested.emit()
 
 
+func _club_name(short: String) -> String:
+	var club := Championship.club(short)
+	return String(club.get("name", short))
+
+
 func _away_name() -> String:
 	return _away_short if not _away_short.is_empty() else GameData.text("away_team")
 
@@ -882,6 +923,12 @@ func _process(delta: float) -> void:
 	if session != null:
 		_process_exercise(delta)
 		return
+	if not _goal_replay.is_empty() and view_time >= float(_goal_replay.at):
+		if card.visible or manager.state.finished:
+			_goal_replay = {}
+		else:
+			_start_goal_replay()
+			return
 	_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
 	_accumulator = minf(_accumulator + delta * time_scale * lerpf(1.0, 0.54, _effects.goal_focus(view_time)), 0.25)
@@ -960,6 +1007,13 @@ func render(delta: float) -> void:
 		return
 	if view.lineup and not _in_lineup:
 		camera.setup()
+		# The very first kickoff of a match: present the two teams.
+		if manager.state.clock < 0.5 and replay == null and session == null and mode != "moment":
+			camera.start_intro(GameData.view("intro_seconds"))
+			# Smaller letters: big outlined glyphs cost video memory (each one
+			# is drawn into the font cache).
+			_show_banner(GameData.text("versus") % [_club_name(_home_short), _club_name(_away_name())], view_time,
+				int(GameData.view("versus_font_size")))
 		_local_lead = Vector2.ZERO
 		_ball_time = -INF
 		for avatar in avatars:
@@ -1028,7 +1082,9 @@ func render(delta: float) -> void:
 	_play_sounds(velocities[me.id] if me != null else Vector2.ZERO, delta)
 	marker.follow(human_pos, delta)
 	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
-	if close_up_id >= 0:
+	if replay != null and replay.mode == "goal" and not _goal_replay.is_empty():
+		camera.replay_view(displayed, float(_goal_replay.side), delta, manager.cfg)
+	elif close_up_id >= 0:
 		var subject := positions[close_up_id]
 		name_label.visible = false
 		camera.position = Vector3(subject.x + 1.5, 2.2, subject.y + 4.5)
@@ -1219,6 +1275,15 @@ func _collect_actions() -> void:
 				var plan := animator.plan(kind, float(e["t"]) + 0.3)
 				avatars[p.id].queue_action(plan)
 			_show_banner(GameData.text("goal"), float(e["t"]) + animator.view_delay)
+			if replay == null and session == null and mode != "moment" and not state.finished:
+				_goal_replay = {"at": float(e["t"]) + coach.cfg.t("goal_replay_delay"), "t": float(e["t"]),
+					"side": float(state.attack_sign(scorers)), "kind": "goal"}
+		elif e["type"] == "woodwork":
+			# A shot on the post or the bar: a nice moment, shown again too
+			# (a goal that follows replaces it).
+			if replay == null and session == null and mode != "moment" and not state.finished:
+				_goal_replay = {"at": float(e["t"]) + coach.cfg.t("goal_replay_delay"), "t": float(e["t"]),
+					"side": signf(float(e.get("x", 1.0))), "kind": "woodwork"}
 		elif e["type"] == "foul":
 			_show_banner(GameData.text("foul"), float(e["t"]) + animator.view_delay)
 		elif e["type"] == "half_time":
@@ -1231,8 +1296,9 @@ func _collect_actions() -> void:
 					_summary_in = GameData.view("summary_delay")
 
 
-func _show_banner(text: String, at: float) -> void:
+func _show_banner(text: String, at: float, size: int = 64) -> void:
 	_banner.text = text
+	_banner.add_theme_font_size_override("font_size", size)
 	_banner_until = at + 2.0
 	_banner.set_meta("from", at)
 

@@ -42,7 +42,7 @@ func _init(clip: Dictionary, replay_mode: String, error_record: Dictionary,
 	t_from = float(clip["t_from"])
 	var dt := manager.cfg.t("fixed_dt")
 	t_end = float(clip["t_to"])
-	if mode == "watch":
+	if mode == "watch" or mode == "goal":
 		t_end = minf(t_end, t_from + _inputs.size() * dt)
 	coach = EducationalFeedback.new(manager, cfg)
 	coach.cards_enabled = false
@@ -55,6 +55,8 @@ func _init(clip: Dictionary, replay_mode: String, error_record: Dictionary,
 
 ## Speed at which this mode is shown (1 = real time).
 func speed() -> float:
+	if mode == "goal":
+		return cfg.t("replay_goal_speed")
 	return cfg.t("replay_play_speed") if mode == "play" else cfg.t("replay_watch_speed")
 
 
@@ -62,7 +64,7 @@ func speed() -> float:
 func step(dt: float) -> void:
 	if finished():
 		return
-	if mode == "watch" and _step < _inputs.size():
+	if (mode == "watch" or mode == "goal") and _step < _inputs.size():
 		manager.controller.restore(_inputs[_step])
 	_step += 1
 	manager.step(dt)
@@ -73,7 +75,7 @@ func step(dt: float) -> void:
 		var child := manager.human()
 		if child != null and manager.state.carrier_id == child.id:
 			_with_ball += dt
-	else:
+	elif mode == "watch" or mode == "solution":
 		_guide_timer -= dt
 		if _guide_timer <= 0.0:
 			_guide_timer = cfg.t("analysis_interval")

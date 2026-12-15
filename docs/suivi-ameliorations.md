@@ -45,7 +45,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 28 | Gardiens (fermer l'angle, sorties aériennes, boxer) | Fait (relances en baisse) | `bilan-gardiens28.md` |
 | 29 | Graphismes — partie 1 (public animé, entraîneurs) | Fait | `bilan-graphismes29.md` |
 | 29b | Graphismes — partie 2 (tissus, crampons, éclairage, pelouse, gestes des entraîneurs) | À faire | — |
-| 30 | Caméra | À faire | — |
+| 30 | Caméra (ralentis but/poteau, ouverture, présentation des équipes) | Fait | `bilan-camera30.md` |
 | 31 | Audio | À faire | — |
 | 32 | Progression | À faire | — |
 | 33 | Finition et optimisation | À faire | — |
@@ -152,6 +152,21 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   bougés par `FieldEffects._move_coaches`.
 - Les captures `--capture=*.jpg` sont en réalité du PNG ; pour recadrer,
   charger avec `load_png_from_buffer`.
+
+## Lot 30 — repères techniques
+
+- Ralenti automatique : `MatchScreen._goal_replay` (posé sur l'événement
+  `goal` ou `woodwork`), lancé par `_start_goal_replay` via
+  `start_replay("goal", ...)`. `ReplaySession` accepte le mode "goal"
+  (rejoue les commandes comme "watch", sans guide). Caméra :
+  `MatchCamera.replay_view`, coupe franche avec `cut()`. La fin d'un
+  ralenti "goal" revient au match sans carte.
+- Ouverture : `MatchCamera.start_intro` / `_blend_intro`, au premier
+  `lineup` si l'horloge est < 0,5 s.
+- **Police des grands textes à contour** : utiliser une copie MSDF de
+  Barlow Condensed (voir `_banner`). Une police normale en grand avec contour
+  coûte des dizaines de Mo de mémoire vidéo ; Andika en MSDF abîme les
+  « e ».
 
 ## Contenu attendu des lots suivants (cahier des charges)
 

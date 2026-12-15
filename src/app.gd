@@ -7,6 +7,7 @@ extends Node
 ##      open its n-th error or match; --replay3d=1: its 3D replay) ; [--pin_try=<code> --tries=<n>] (pin: type it n times)
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --pattern=<kind> --after=<s> --close_up=1] (stop at a sim event, film its player)
+##      [--until=goal --in_replay=<s>] (stop inside the goal's slow-motion replay, <s> before the goal)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
 ##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
@@ -402,6 +403,11 @@ func _capture() -> void:
 			if found_at >= 0.0:
 				# Last moments in real time, so animations advance with the view.
 				await get_tree().process_frame
+				if _args.has("in_replay"):
+					# --in_replay=<s>: stop inside the goal replay, <s> before the goal.
+					if match_screen.replay != null and match_screen.view_time >= found_at - float(_args.in_replay):
+						break
+					continue
 				if match_screen.view_time >= found_at + after:
 					break
 				continue
