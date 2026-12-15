@@ -215,21 +215,33 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		pose.strike(gesture, _time - float(gesture["contact_at"]))
 
 
+# Match the strike pose in the horizontal plane. The right boot is
+# towards +Z when facing +X. Height and width scale independently.
+func strike_point(origin: Vector2, dir: Vector2, foot: String, style: Dictionary) -> Vector2:
+	var axes := rig.skeleton.global_basis
+	var side := 1.0 if foot == "right" else -1.0
+	var reach := float(style.reach) * axes.z.length() + GameData.view("ball_radius") + GameData.view("boot_contact_offset")
+	var lateral := side * axes.x.length() * (0.17 + float(style.open) * 0.085)
+	return origin + dir * reach + Vector2(-dir.y, dir.x) * lateral
+
+
 func touch_ball(ball: Vector3) -> Vector3:
 	if gesture.is_empty() or gesture["variant"] == "":
 		return ball
 	var age := _time - float(gesture["contact_at"])
-	var dir := Vector3(_gesture_facing.x, 0, _gesture_facing.y)
-	var foot := rig.anchor_position(String(gesture["foot"]) + "_foot")
-	var radius := GameData.view("ball_radius")
-	var meet := foot + dir * (radius + GameData.view("boot_contact_offset"))
-	meet.y = maxf(meet.y, radius)
 	var weight := 1.0 - smoothstep(0.0, GameData.view("kick_prepare"), absf(age))
 	var departure: Vector3 = gesture["ball_velocity"] if age >= 0.0 and gesture["action"] != "control" else Vector3.ZERO
 	if age < 0.0 and (gesture["action"] == "control" or gesture.get("first_time", false)):
 		departure = gesture["incoming"]
 	var rest: Vector3 = gesture["rest"]
-	if absf(age) < 0.045:
+	# A grounded kick meets the ball at the predicted contact point.
+	# Following the moving boot before impact drags the ball backwards.
+	if absf(age) < 0.045 and (gesture.action == "control" or gesture.get("first_time", false)):
+		var dir := Vector3(_gesture_facing.x, 0, _gesture_facing.y)
+		var foot := rig.anchor_position(String(gesture["foot"]) + "_foot")
+		var radius := GameData.view("ball_radius")
+		var meet := foot + dir * (radius + GameData.view("boot_contact_offset"))
+		meet.y = maxf(meet.y, radius)
 		rest = rest.lerp(meet, 1.0 - smoothstep(0.0, 0.045, absf(age)))
 	if age >= 0.0 and gesture["action"] == "control":
 		return ball + (rest - gesture["at_impact"]) * weight

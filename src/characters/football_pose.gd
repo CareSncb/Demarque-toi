@@ -266,17 +266,32 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 		finish = sin(PI * (1.0 - pow(1.0 - phase, 1.65)))
 		var drive: bool = plan.variant == "power"
 		var curl: bool = plan.variant == "curve"
-		toe.z = float(style.reach) - wind * (1.15 if drive else 0.85) + finish * 0.26
+		# Accelerate through the ball. Match the forward speed of the
+		# backswing arc at impact, then let the knee fold on recovery.
+		var arc := 1.15 if drive else 0.85
+		var draw := prepare * 0.74
+		var loading := sin(PI * 0.5 * clampf(-elapsed / draw, 0.0, 1.0))
+		var speed := arc * PI * 0.5 / draw
+		var extension := 0.26 * (1.0 - exp(-speed * maxf(elapsed, 0.0) / 0.26))
+		toe.z = float(style.reach) - arc * loading + extension
 		toe.y = float(style.lift) + wind * 0.34 + finish * (0.58 if drive else 0.38)
 		toe.x += sign_x * (wind * 0.08 - finish * (0.48 if curl else 0.18))
 		if plan.get("first_time", false):
 			var height := float(plan.strike_height)
 			toe.y += height * (1.0 - 0.85 * finish) * (1.0 - 0.45 * wind)
-			toe.z += wind * 0.24 - height * 0.23
+			toe.z += loading * 0.24 - height * 0.23
 			_turn("spine_02", Vector3.RIGHT, -height * 0.25, factor)
 		var recover := smoothstep(0.39, 0.91, phase)
 		toe = toe.lerp(Vector3(sign_x * 0.16, 0.04, 0.32), recover)
 		_turn("Head", Vector3.RIGHT, 0.17 * wind - 0.10 * finish, factor)
+	elif not control:
+		# A pass has a shorter, lower follow-through than a shot.
+		var contact_phase := clampf(elapsed / (prepare * 0.54), -1.0, 1.0)
+		var pass_swing := sin(PI * 0.5 * contact_phase)
+		toe.z = float(style.reach) + float(style.swing) * 0.72 * pass_swing
+		toe.y = float(style.lift) + float(style.swing) * 0.35 * pass_swing * pass_swing
+		var settle := smoothstep(0.35, 0.95, elapsed / follow)
+		toe = toe.lerp(Vector3(sign_x * 0.16, 0.04, 0.24), settle)
 	var pelvis := int(bones["pelvis"])
 	var pose := sk.get_bone_global_pose(pelvis)
 	pose.origin = Vector3(-sign_x * 0.04, 0.865, 0.02)

@@ -1115,11 +1115,8 @@ func _gesture(p: SimPlayer) -> Dictionary:
 		return plan
 	var radius := GameData.view("ball_radius")
 	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][variant]
-	var side := 1.0 if foot == "right" else -1.0
 	var scale_y := avatars[p.id].rig.skeleton.global_basis.y.length()
-	var reach := float(style["reach"]) * scale_y + radius + GameData.view("boot_contact_offset")
-	var lateral := side * scale_y * (0.17 + float(style["open"]) * 0.085)
-	var rest := p.pos + dir * reach + dir.orthogonal() * lateral
+	var rest := avatars[p.id].strike_point(p.pos, dir, foot, style)
 	var first_time := p.action == "shot" and bool(s.pending_shot.get("first_time", false))
 	plan["first_time"] = first_time
 	plan["strike_height"] = s.ball.height / scale_y if first_time else 0.0

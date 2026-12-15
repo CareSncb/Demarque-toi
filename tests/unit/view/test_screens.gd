@@ -386,3 +386,42 @@ func test_abrupt_stride_transfer() -> void:
 	a.clear_actions()
 	assert_true(a._stride_velocity.is_zero_approx(), "no previous momentum after restart")
 	screen.free()
+
+
+func test_ground_kick_accelerates_into_contact() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 7)
+	screen.save.path = "user://strike21_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[4]
+	for fps: int in [30, 60]:
+		for foot: String in ["right", "left"]:
+			for variant: String in ["inside", "placed", "curve", "power"]:
+				a.clear_actions()
+				var action := "pass" if variant == "inside" else "shot"
+				var plan := screen.animator.plan(action, 1.0, variant, foot)
+				var style: Dictionary = GameData.read("view_tuning.json").strike_variants[variant]
+				var dir := Vector2.RIGHT if foot == "right" else Vector2.LEFT
+				var point := a.strike_point(Vector2.ZERO, dir, foot, style)
+				plan.facing = dir
+				plan.velocity = dir * 2.4
+				plan.rest = Vector3(point.x, GameData.view("ball_radius"), point.y)
+				plan.ball_velocity = Vector3(dir.x * 15.0, 0, 0)
+				a.queue_action(plan)
+				var last := Vector3.ZERO
+				var previous_speed := 0.0
+				for frame in range(-8, 2):
+					var age := float(frame) / fps
+					a.update_actions(1.0 + age)
+					a.show_motion(plan.velocity * age, dir, plan.velocity)
+					var ball: Vector3 = plan.rest + plan.ball_velocity * maxf(0.0, age)
+					a.animate(ball)
+					var toe := a.rig.anchor_position(foot + "_foot")
+					var speed := (toe.x - last.x) * dir.x * fps
+					assert_true(a.touch_ball(ball).is_equal_approx(ball), "no drag before departure")
+					if frame == 0:
+						assert_true(speed > previous_speed, "accelerate through contact " + variant)
+						assert_true(toe.distance_to(ball) < 0.16, "contact on " + foot)
+					last = toe
+					previous_speed = speed
+	screen.free()
