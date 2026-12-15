@@ -439,9 +439,41 @@ func ready_stance(weight: float) -> void:
 		_leg(side, Vector3(x * 0.21, 0.022, 0.11 + x * 0.07), x * 0.16, weight)
 
 
+# Keep the wrists around a caught ball even when the elbows fold.
+func _keeper_arm(side: String, target: Vector3, weight: float) -> void:
+	var arm := int(bones["upperarm_" + side])
+	var elbow := int(bones["lowerarm_" + side])
+	var hand := int(bones["hand_" + side])
+	var shoulder := sk.get_bone_global_pose(arm).origin
+	var upper := sk.get_bone_rest(elbow).origin.length()
+	var lower := sk.get_bone_rest(hand).origin.length()
+	var axis := shoulder.direction_to(target)
+	var d := clampf(shoulder.distance_to(target), absf(upper - lower) + 0.001, upper + lower - 0.001)
+	var along := (upper * upper - lower * lower + d * d) / (2.0 * d)
+	var bend := Vector3(0.65 if side == "l" else -0.65, -1.0, -0.42).slide(axis).normalized()
+	var joint := shoulder + axis * along + bend * sqrt(maxf(0.0, upper * upper - along * along))
+	_aim(arm, elbow, joint, weight)
+	_aim(elbow, hand, target, weight)
+
+
+# Project the ball centre into both arms' reach before solving each elbow.
+# Clamping each wrist independently can pull the grip apart at full stretch.
+func _grip_centre(target: Vector3, offset: Vector3) -> Vector3:
+	var centre := target
+	for limb: String in ["l", "r"]:
+		var shoulder := sk.get_bone_global_pose(bones["upperarm_" + limb]).origin
+		var reach := sk.get_bone_rest(bones["lowerarm_" + limb]).origin.length()
+		reach += sk.get_bone_rest(bones["hand_" + limb]).origin.length()
+		var base := shoulder - offset * (1.0 if limb == "l" else -1.0)
+		centre = base + (centre - base).limit_length(reach - 0.005)
+	return centre
+
+
 func cradle(weight: float) -> void:
-	for side: String in ["l", "r"]:
-		_reach_arm(side, Vector3(0.09 if side == "l" else -0.09, 1.04, 0.43), weight)
+	var offset := Vector3(0.115, 0, 0)
+	var centre := _grip_centre(Vector3(0, 1.04, 0.43), offset)
+	_keeper_arm("l", centre + offset, weight)
+	_keeper_arm("r", centre - offset, weight)
 
 
 func distribute(age: float) -> void:
@@ -456,49 +488,64 @@ func distribute(age: float) -> void:
 	_leg("r", Vector3(-0.19, 0.04, -0.25), 0.0, weight, 0.35)
 
 
-func dive(plan: Dictionary, clock: float, caught: bool, ball: Vector3) -> void:
+func dive(plan: Dictionary, clock: float, caught: bool, ball: Vector3, saved_at: float) -> void:
 	var side := float(plan.side)
 	var high := float(plan.high)
 	var lead := maxf(0.03, float(plan.contact_at) - float(plan.start))
 	var age := clock - float(plan.start)
+	# A confirmed touch can precede the predicted crossing of the goal line.
+	if saved_at >= float(plan.start) and saved_at < float(plan.contact_at):
+		lead = maxf(0.03, saved_at - float(plan.start))
 	var flight := smoothstep(0.0, lead, age)
-	var landing := lead + lerpf(0.12, 0.23, high)
+	var landing := lead + lerpf(0.135, 0.265, high)
 	var land := smoothstep(lead, landing, age)
-	var recover := smoothstep(landing + 0.04, float(plan.duration), age)
-	var brace := land * (1.0 - smoothstep(0.32, 0.88, recover))
-	var power := flight * (1.0 - recover)
+	var phase := clampf((age - landing) / maxf(0.1, float(plan.duration) - landing), 0.0, 1.0)
+	var kneel := smoothstep(0.0, 0.55, phase)
+	var recover := smoothstep(0.34, 1.0, phase)
+	var brace := land * (1.0 - recover)
+	var power := flight * (1.0 - smoothstep(0.62, 1.0, phase))
 	var tilt := lerpf(1.32, 0.42, high) * float(plan.lateral)
 	var pelvis := int(bones["pelvis"])
 	var hips := sk.get_bone_global_pose(pelvis)
-	var height := lerpf(0.46, 1.23, high) + 0.10 * sin(PI * flight)
+	var height := lerpf(0.35, 1.46, high) + 0.10 * sin(PI * flight)
 	var angle := lerpf(tilt, 1.27 * float(plan.lateral), land)
-	hips.origin = Vector3(side * 0.13, lerpf(height, 0.30 + 0.17 * recover, land), 0.06)
+	angle *= 1.0 - 0.68 * kneel - 0.32 * recover
+	var rise := 0.30 + 0.21 * kneel + 0.36 * recover
+	hips.origin = Vector3(side * lerpf(0.29, 0.13, land) * float(plan.lateral) * (1.0 - kneel), lerpf(height, rise, land), 0.06)
 	hips.basis = Basis(Vector3.BACK, -side * angle) * sk.get_bone_global_rest(pelvis).basis
 	_place(pelvis, hips, power)
 	_turn("Head", Vector3.BACK, side * angle * 0.47, power)
 	var hands := Vector3(side * float(plan.lateral) * 1.04, lerpf(0.13, 2.12, high), 0.47)
 	# Follow the approaching ball until the save, never chase a deflection.
 	var local := sk.to_local(ball)
-	if not caught and age <= lead and local.z > 0.0:
+	if (not caught or absf(clock - saved_at) < 0.001) and age <= lead and local.z > 0.0:
 		_plants["gloves"] = Vector3(clampf(local.x, -1.26, 1.26),
-			clampf(local.y, 0.14, 2.25), clampf(local.z - 0.08, 0.28, 0.68))
+			clampf(local.y, 0.14, 2.25), clampf(local.z, 0.28, 0.68))
 	if _plants.has("gloves"):
 		hands = hands.lerp(_plants["gloves"], smoothstep(0.32, 0.83, flight))
-	hands = hands.lerp(Vector3(0.57 * side, 0.32, 0.41), land)
+	hands = hands.lerp(Vector3(0.51 * side, 0.36, 0.41), land)
+	hands = hands.lerp(Vector3(0.16 * side, 0.73, 0.45), kneel)
+	hands = hands.lerp(Vector3(0, 1.04, 0.43), recover)
 	# Roll onto the hip, draw the inside knee up and use the free palm to rise.
 	_turn("spine_02", Vector3.UP, -side * 0.23, brace)
+	var offset := Vector3(0.115, 0, 0).rotated(Vector3.BACK, -side * angle)
+	if caught:
+		hands = _grip_centre(hands, offset)
 	for limb: String in ["l", "r"]:
 		var x := 1.0 if limb == "l" else -1.0
-		var glove := hands + Vector3(x * 0.09, x * side * 0.055, 0)
+		var glove := hands + offset * x
 		if not caught and x == side:
 			glove = glove.lerp(Vector3(0.52 * side, 0.06, 0.24), brace)
-		_reach_arm(limb, glove, power)
+		_keeper_arm(limb, glove, flight if caught else flight * (1.0 - recover))
 		var toe := Vector3(-side * angle * 0.49 + x * 0.14, 0.10 + high * (1.0 - land) * 0.35, -0.23 + x * 0.13)
 		if x == side:
 			toe = toe.lerp(Vector3(-0.18 * side, 0.045, 0.35), brace)
-		_leg(limb, toe.lerp(Vector3(x * 0.2, 0.024, 0.15), recover), 0.0, power, 0.45 * power)
-	if caught:
-		cradle(recover)
+		var step := Vector3(x * 0.20, 0.024, 0.33 if x == side else -0.34)
+		toe = toe.lerp(step, kneel)
+		toe = toe.lerp(Vector3(x * 0.2, 0.024, 0.15), recover)
+		_leg(limb, toe, 0.0, power, 0.45 * power * (1.0 - recover))
+	if not caught:
+		ready_stance(recover)
 
 
 func signal_pass(weight: float, clock: float) -> void:

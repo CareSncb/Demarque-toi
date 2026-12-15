@@ -472,3 +472,54 @@ func test_volley_and_cushioned_reception() -> void:
 						else:
 							assert_true(give > soft, "faster delivery needs more cushioning")
 	screen.free()
+
+
+func test_keeper_dive_grip_and_recovery() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 7)
+	screen.save.path = "user://keeper23_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[screen.manager.state.keeper(0).id]
+	for fps: int in [30, 60]:
+		for mode in 4:
+			a.clear_actions()
+			var side := 1.0 if mode % 2 == 0 else -1.0
+			var height := 0.21 if mode < 2 else 1.46
+			var caught := mode % 2 == 0
+			var plan := screen.animator.plan("dive", 1.0)
+			plan.start = 0.75
+			plan.contact_at = 1.0
+			plan.duration = screen.manager.cfg.t("keeper_recovery")
+			plan.full_duration = plan.duration
+			plan.facing = Vector2.RIGHT
+			plan.side = -side
+			plan.lateral = 1.0
+			plan.high = (height - 0.1) / 1.65
+			a.queue_action(plan)
+			a.register_save(29.0 / 30.0, not caught)
+			var previous := Vector3.ZERO
+			for i in range(-7, int(fps * 0.8)):
+				var age := float(i) / fps
+				var clock := 29.0 / 30.0 + age
+				var pos := Vector2(0, side * 0.46 * smoothstep(0.75, 1.0, clock))
+				a.update_actions(clock)
+				a.show_motion(pos, Vector2.RIGHT, Vector2.ZERO)
+				var ball := Vector3(0.4 - 12.0 * age, height, side * 1.04)
+				if age > 0.0:
+					ball = Vector3(0.4 + age * 7.0, height, side * (1.04 + age * 4.0))
+				a.animate(ball, true, caught and i >= 0)
+				var gloves := a.gloves()
+				if i == 0:
+					assert_true(gloves.distance_to(ball) < 0.13, "reach before display correction")
+				if i >= 0 and caught:
+					var left := a.rig._bone_world("hand_l")
+					var right := a.rig._bone_world("hand_r")
+					assert_true(left.distance_to(right) < 0.20, "secure through landing and recovery")
+					assert_true(minf(left.y, right.y) > 0.0, "grip above turf")
+				if i > 0:
+					assert_true(previous.distance_to(gloves) < 9.5 / fps, "controlled recovery")
+				if age > 0.06 and not caught:
+					assert_eq(a.save_contact(ball), ball, "leave rebound free")
+				previous = gloves
+			assert_true(a.gesture.is_empty(), "ready again")
+	screen.free()

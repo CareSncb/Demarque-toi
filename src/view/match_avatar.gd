@@ -199,7 +199,7 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		elif _signal_weight > 0.0:
 			pose.signal_pass(_signal_weight, _time)
 	elif gesture.action == "dive":
-		pose.dive(gesture, _time, holding, ball)
+		pose.dive(gesture, _time, holding, ball, _save_time)
 	elif gesture.action == "roll_out":
 		pose.distribute(_time - float(gesture.contact_at))
 	elif gesture.action == "save":

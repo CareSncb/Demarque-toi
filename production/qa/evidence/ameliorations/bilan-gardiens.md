@@ -1,14 +1,18 @@
-# Gardiens, déplacements et accueil
+# Plongeons, prise et relevé
 
-Les gardiens lisent la trajectoire avant de s’engager et sortent sur les attaquants isolés. La hauteur du ballon et le côté de la frappe influencent la détente. Une prise sécurisée empêche les tacles et permet une relance courte à la main. Le relâchement sur le côté laisse une seconde chance aux attaquants.
+L’animation adapte le plongeon au moment de l’arrêt confirmé. Les bras partagent un point de prise accessible aux deux mains. Le gardien ramène un genou sous lui avant de se relever. Sur une parade, la main libre prend appui et le gardien revient en position d’attente.
 
-Les joueurs de champ orientent leur corps vers le passeur, lèvent le bras à la demande du ballon, se replient au marquage et peuvent attaquer le second poteau. Les deux équipes utilisent ces comportements.
+## Quatre trajectoires imposées à 60 Hz
 
-Le menu regroupe le choix des équipes, du niveau, du mode et du poste. L’affiche est une capture du jeu. Les pictogrammes sont dessinés en GDScript.
+Les planches [avant](avant23.jpg) et [après](apres23.jpg) suivent le tableau de haut en bas. Distance en cm entre le centre des poignets et le centre du ballon à l’instant de l’arrêt avant correction visuelle. Pour les parades à une main, cet indicateur décrit le placement des deux bras et ne mesure pas directement le contact de la paume.
 
-## Contrôles sous Godot 4.7.2
+| Arrêt | Avant | Après |
+|---|---:|---:|
+| Prise basse | 20,3 | 9,2 |
+| Parade basse | 15,4 | 5,1 |
+| Prise haute | 21,4 | 7,1 |
+| Parade haute | 17,7 | 6,4 |
 
-- 114 tests réussis, deux avertissements de taille dans le test des commandes tactiles. Navigation à la manette simulée. Accueil vérifié en portrait et au format Odin.
-- Graines 7, 21 et 99 pendant quatre minutes chacune. 20 tirs, 12 arrêts consignés et 4 buts. Espacement moyen entre partenaires de 6,8 à 7,3 m.
-- Quatre tirs de contrôle mis en scène dans le moteur. Détente 0,27 s avant la prise basse et 0,23 s avant la parade haute. Deuxième arrêt après interception de la relance. Rendu refait après ajustement final du suivi des gants.
-- 60 images/s sur RTX 4090 Laptop, p95 de 16,68 ms, simulation à 0,487 ms par pas. APK ARM64 de débogage signé et contrôlé. Pas de test physique Odin 2.
+Sur les prises basse et haute, l’écart maximal entre poignets passe respectivement de 28,1 et 26,6 cm à 18,3 cm pendant la chute et le relevé. Les tests à 30 et 60 Hz vérifient aussi le départ libre du rebond.
+
+138 tests réussis. Statistiques inchangées pour les graines 7, 21 et 99. APK ARM64 de test signé et contrôlé. Profil Odin 2 sur PC à 1080p, 60 i/s sur 601 images, 16,68 ms au 95e centile. Aucune console connectée.
