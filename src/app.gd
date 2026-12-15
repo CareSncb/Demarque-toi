@@ -7,6 +7,7 @@ extends Node
 ##      open its n-th error or match; --replay3d=1: its 3D replay) ; [--pin_try=<code> --tries=<n>] (pin: type it n times)
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
 ##      [--until=<event> --pattern=<kind> --after=<s> --close_up=1] (stop at a sim event, film its player)
+##      [--record_audio=<wav>] (keep the game's sound until the capture)
 ##      [--until=goal --in_replay=<s>] (stop inside the goal's slow-motion replay, <s> before the goal)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
@@ -61,6 +62,8 @@ func _ready() -> void:
 			String(_args.get("mode", "match")), String(_args.get("option", "")))
 	else:
 		_show_home()
+	if _args.has("record_audio"):
+		_record_audio_start()
 	if _args.has("capture"):
 		_capture.call_deferred()
 	elif _args.has("measure"):
@@ -466,4 +469,26 @@ func _capture() -> void:
 	var image := get_viewport().get_texture().get_image()
 	var path := String(_args["capture"])
 	print("capture ", path, " ", image.get_size(), " -> ", error_string(image.save_png(path)))
+	_record_audio_stop()
 	get_tree().quit()
+
+
+## --record_audio=<wav>: keeps everything the game plays (master bus) until
+## the capture, as proof of the sounds (a screenshot cannot show them).
+var _recorder: AudioEffectRecord
+
+
+func _record_audio_start() -> void:
+	_recorder = AudioEffectRecord.new()
+	AudioServer.add_bus_effect(0, _recorder)
+	_recorder.set_recording_active(true)
+
+
+func _record_audio_stop() -> void:
+	if _recorder == null:
+		return
+	_recorder.set_recording_active(false)
+	var sound := _recorder.get_recording()
+	var path := String(_args["record_audio"])
+	print("audio ", path, " ", "%.1f s" % sound.get_length() if sound != null else "nothing", " -> ",
+		error_string(sound.save_to_wav(path)) if sound != null else "")

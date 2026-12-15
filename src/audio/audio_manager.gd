@@ -100,8 +100,9 @@ func _stream(name: String) -> AudioStream:
 	return _streams[name]
 
 
-## Plays one sound (assets/audio/<name>.wav), `db` louder or softer.
-func play(name: String, db := 0.0) -> void:
+## Plays one sound (assets/audio/<name>.wav), `db` louder or softer,
+## `pitch` higher or lower (1 = as made).
+func play(name: String, db := 0.0, pitch := 1.0) -> void:
 	if not bool(settings["sounds"]):
 		return
 	played.append(name)
@@ -112,12 +113,55 @@ func play(name: String, db := 0.0) -> void:
 	_next = (_next + 1) % _pool.size()
 	p.stream = stream
 	p.volume_db = float(tuning["sfx_db"]) + db + float(tuning["event_db"].get(name, 0.0))
+	p.pitch_scale = pitch
 	p.play()
+
+
+## A teammate's shout (assets/audio/calls/<key>.ogg). Not over the coach.
+func shout(key: String, pitch := 1.0) -> void:
+	if not bool(settings["sounds"]) or is_speaking():
+		return
+	played.append("call:" + key)
+	var name := "calls/" + key
+	if not _streams.has(name):
+		var path := SOUND_DIR + name + ".ogg"
+		_streams[name] = load(path) if ResourceLoader.exists(path) else null
+	var stream: AudioStream = _streams[name]
+	if stream == null or _pool.is_empty():
+		return
+	var p := _pool[_next]
+	_next = (_next + 1) % _pool.size()
+	p.stream = stream
+	p.volume_db = float(tuning["sfx_db"]) + float(tuning["call_db"])
+	p.pitch_scale = pitch
+	p.play()
+
+
+## True while the coach is speaking (a recorded line).
+func is_speaking() -> bool:
+	return _narrator != null and _narrator.playing
+
+
+## Pitch ambience follows the game: `level` 0 (calm) to 1 (a chance, a goal).
+func ambience_level(level: float, delta: float) -> void:
+	if _ambience == null:
+		return
+	var swing: Array = tuning["ambience_swing_db"]
+	var wanted := float(tuning["ambience_db"]) + lerpf(float(swing[0]), float(swing[1]), clampf(level, 0.0, 1.0))
+	_ambience.volume_db = lerpf(_ambience.volume_db, wanted, 1.0 - exp(-delta * float(tuning["ambience_follow"])))
 
 
 ## The sounds of one match event (data/audio.json "events").
 func play_event(event: Dictionary) -> void:
 	var type := String(event.get("type", ""))
+	if type == "call":
+		shout(String(event["call"]), float(event.get("pitch", 1.0)))
+		return
+	if type in ["pass", "shot"]:
+		# Every kick a little different (fixed by its time, not random).
+		var vary := 0.92 + 0.16 * fposmod(float(event.get("t", 0.0)) * 7.31, 1.0)
+		play("kick_soft" if type == "pass" else "kick_hard", 0.0, vary)
+		return
 	if type == "restart":
 		if String(event.get("kind", "")) in (tuning["restart_whistle"] as Array):
 			play("whistle_short")

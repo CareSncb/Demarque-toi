@@ -27,3 +27,17 @@ Capture originale dans Godot 4.7.2 du terrain et des personnages du projet, en p
 
 - [Fiche du modèle SIWIS](https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD)
 - [The SIWIS French Speech Synthesis Database, University of Edinburgh](https://datashare.is.ed.ac.uk/handle/10283/2353), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+## Appels des coéquipiers — assets/audio/calls
+
+9 cris de coéquipiers (« Ici ! », « Tire ! »...), synthétisés hors ligne par `tools/make_calls.py` :
+
+- texte : `data/audio.json` (« calls ») ;
+- voix : Piper TTS 1.9.1 avec le modèle fr_FR-siwis-medium (même voix et même licence CC BY 4.0 que le coach, ci-dessus) ;
+- traitement : voix rendue plus aiguë (voix d'enfant), silences retirés, encodage Ogg Vorbis 24 kHz par ffmpeg.
+
+Aucun moteur de synthèse ni poids du modèle n'est inclus dans le jeu.
+
+## Rebond et applaudissements — assets/audio/bounce.wav, applause.wav
+
+Fabriqués par calcul dans `tools/make_sounds.gd`, comme les autres sons. Rien n'est enregistré ni copié.

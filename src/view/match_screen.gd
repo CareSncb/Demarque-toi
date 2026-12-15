@@ -108,6 +108,11 @@ var new_trophies: Array[String] = []
 ## Match events waiting for the view to reach them, to be heard (not before
 ## they are seen).
 var _sound_queue: Array[Dictionary] = []
+## Teammates' shouts, decided from the events (view side).
+var calls := TeammateCalls.new()
+var _ball_prev := Vector3.ZERO
+var _ball_fall := 0.0
+var _step_left := false
 var _step_timer := 0.0
 
 
@@ -1069,6 +1074,7 @@ func render(delta: float) -> void:
 				nearest = age
 				displayed = avatar.touch_ball(ball)
 	displayed = _effects.display(displayed, view_time, delta)
+	_ball_sounds(ball, delta)
 	var elapsed := view_time - _ball_time
 	if elapsed > 0.0 and elapsed < 0.2:
 		ball_node.basis = rolled_basis(ball_node.basis, ball_node.position, displayed)
@@ -1115,7 +1121,9 @@ func _play_sounds(child_velocity: Vector2, delta: float) -> void:
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = float(audio.tuning["step_interval"])
-			audio.play("step")
+			# Left foot, right foot: two slightly different studs on the grass.
+			_step_left = not _step_left
+			audio.play("step", 0.0, 0.94 if _step_left else 1.06)
 	else:
 		_step_timer = 0.0
 
@@ -1265,6 +1273,10 @@ func _collect_actions() -> void:
 		var e: Dictionary = state.events[_events_seen]
 		_events_seen += 1
 		_sound_queue.append(e)
+		if replay == null:
+			var me := manager.human()
+			for c in calls.react(e, state, me.id if me != null else -1):
+				_queue_sound(c)
 		_effects.record(e, state)
 		if e["type"] == "save":
 			avatars[int(e.player)].register_save(state.clock, e.get("parried", false))
@@ -1294,6 +1306,36 @@ func _collect_actions() -> void:
 				_save_moments()
 				if statistics != null and (mode == "league" or statistics.played_seconds >= statistics.t("min_match_seconds")):
 					_summary_in = GameData.view("summary_delay")
+
+
+## The ball landing after a lob (a thud, louder when it falls faster) and the
+## crowd ambience that rises near the goals and on chances.
+func _ball_sounds(ball: Vector3, delta: float) -> void:
+	var audio := AudioManager.find(self)
+	if audio == null or delta <= 0.0:
+		_ball_prev = ball
+		return
+	var radius := GameData.view("ball_radius")
+	var vy := (ball.y - _ball_prev.y) / delta
+	if absf(vy) > 25.0 or ball.distance_to(_ball_prev) > 3.0:
+		_ball_fall = 0.0  # moved for a restart, not a flight
+	elif vy < -0.5:
+		_ball_fall = maxf(_ball_fall, -vy)
+	elif ball.y < radius + 0.12:
+		if _ball_fall > 2.0:
+			audio.play("bounce", float(audio.tuning["bounce_db"]) + clampf(_ball_fall - 4.0, -4.0, 6.0))
+		_ball_fall = 0.0
+	_ball_prev = ball
+	var danger := smoothstep(0.55, 0.95, absf(ball.x) / manager.cfg.half_length)
+	audio.ambience_level(maxf(danger * 0.6, _effects.crowd_excitement(view_time)), delta)
+
+
+## Puts a sound in the time-ordered queue (a call may be a little later).
+func _queue_sound(sound: Dictionary) -> void:
+	var at := _sound_queue.size()
+	while at > 0 and float(_sound_queue[at - 1].get("t", 0.0)) > float(sound["t"]):
+		at -= 1
+	_sound_queue.insert(at, sound)
 
 
 func _show_banner(text: String, at: float, size: int = 64) -> void:

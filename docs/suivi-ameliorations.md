@@ -46,7 +46,7 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 29 | Graphismes — partie 1 (public animé, entraîneurs) | Fait | `bilan-graphismes29.md` |
 | 29b | Graphismes — partie 2 (tissus, crampons, éclairage, pelouse, gestes des entraîneurs) | À faire | — |
 | 30 | Caméra (ralentis but/poteau, ouverture, présentation des équipes) | Fait | `bilan-camera30.md` |
-| 31 | Audio | À faire | — |
+| 31 | Audio (cris des coéquipiers, ambiance dynamique, rebonds, applaudissements) | Fait | `bilan-audio31.md` |
 | 32 | Progression | À faire | — |
 | 33 | Finition et optimisation | À faire | — |
 
@@ -167,6 +167,22 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   Barlow Condensed (voir `_banner`). Une police normale en grand avec contour
   coûte des dizaines de Mo de mémoire vidéo ; Andika en MSDF abîme les
   « e ».
+
+## Lot 31 — repères techniques
+
+- Cris : `TeammateCalls.react(event, state, child_id)` → sons
+  `{t, type: "call", call, pitch}` insérés dans `_sound_queue` par
+  `MatchScreen._queue_sound` (file triée par temps). `AudioManager.shout`
+  joue `assets/audio/calls/<id>.ogg`, jamais si `is_speaking()`.
+  **Ne pas appeler une méthode `call`** : c'est une méthode de `Object`.
+- Textes et réglages : `data/audio.json` (`calls`, `call_*`,
+  `ambience_swing_db`, `bounce_db`).
+- Refaire les cris : `python tools/make_calls.py <piper.exe> <fr.onnx>
+  <ffmpeg.exe> <lib>` (Piper dans `build/voice14/`, ffmpeg avec libvorbis :
+  `C:/Program Files/DownloadHelper CoApp/ffmpeg.exe`).
+- Preuve sonore : `--record_audio=<wav absolu>` avec `--capture`.
+- Le mode `--write-movie` de Godot s'arrête quand l'écran passe en paysage :
+  ne pas l'utiliser pour le match.
 
 ## Contenu attendu des lots suivants (cahier des charges)
 
