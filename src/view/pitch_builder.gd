@@ -18,7 +18,17 @@ static func build(cfg: SimConfig) -> Node3D:
 	_grass(root, cfg)
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_goal(cfg, side))
-	root.add_child(preload("res://src/view/academy.gd").new().build(cfg))
+	var academy := preload("res://src/view/academy.gd")
+	root.add_child(academy.new().build(cfg))
+	# One coach in his technical area, between the touchline and the boards,
+	# in front of his bench (benches at x = +-5.2, behind the boards).
+	var z := cfg.half_width + GameData.view("board_distance") * 0.55
+	for side: float in [-1.0, 1.0]:
+		var coach: MeshInstance3D = academy.new().coach("21a5b1" if side < 0 else "f07048", "e1a071" if side < 0 else "9e6044")
+		coach.name = "CoachLeft" if side < 0 else "CoachRight"
+		coach.position = Vector3(side * 5.2, 0.0, -z)
+		coach.set_meta("home", coach.position)
+		root.add_child(coach)
 	return root
 
 

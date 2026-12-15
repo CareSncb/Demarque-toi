@@ -11,9 +11,22 @@ var _impact_at := -100.0
 var _impact := Vector3.ZERO
 var _nets: Array[ShaderMaterial] = []
 var _previous := Vector3.ZERO
+## Crowd (lot 29): excitement 0..1 drives the spectators' jumps.
+var _crowd: ShaderMaterial
+var _coaches: Array[Node3D] = []
+var _ooh_at := -100.0
+var _cheer_at := -100.0
+var excitement := 0.0
 
 
 func setup(ground: Node3D) -> void:
+	var academy := ground.get_node_or_null("Academy") as MeshInstance3D
+	if academy != null:
+		_crowd = academy.mesh.surface_get_material(1) as ShaderMaterial
+	for name: String in ["CoachLeft", "CoachRight"]:
+		var coach := ground.get_node_or_null(name) as Node3D
+		if coach != null:
+			_coaches.append(coach)
 	for goal: String in ["GoalLeft", "GoalRight"]:
 		var panel := ground.get_node(goal).get_child(3) as MeshInstance3D
 		_nets.append(panel.material_override as ShaderMaterial)
@@ -53,6 +66,8 @@ func setup(ground: Node3D) -> void:
 func reset() -> void:
 	shot_at = -100.0
 	goal_at = -100.0
+	_cheer_at = -100.0
+	_ooh_at = -100.0
 	_impact_at = -100.0
 	_trail.visible = false
 	_dust.emitting = false
@@ -70,16 +85,39 @@ func record(event: Dictionary, state: MatchState) -> void:
 			if p != null:
 				_impact_at = event.t
 				_impact = Vector3(p.pos.x, 0.05, p.pos.y)
+		"shot_missed":
+			_ooh_at = event.t
 		"woodwork":
+			_ooh_at = event.t
 			# A puff where the ball met the post or the bar.
 			_impact_at = event.t
 			_impact = Vector3(float(event.x), float(event.get("h", 0.0)) + 0.05, float(event.y))
 		"goal":
+			_cheer_at = event.t
 			shot_at = -100.0
 			goal_at = event.t
 			_goal_pause = state.cfg.t("goal_pause")
 			_goal_side = state.attack_sign(event.team)
 			_goal_hit = Vector3(_goal_side * (state.cfg.half_length + 0.78), 0.45, 0.0)
+
+
+## Crowd excitement at `clock`: a long cheer after a goal, a short rise on
+## near misses, otherwise calm.
+func crowd_excitement(clock: float) -> float:
+	var goal := 1.0 - smoothstep(1.5, 4.0, clock - _cheer_at) if clock >= _cheer_at else 0.0
+	var ooh := 0.45 * (1.0 - smoothstep(0.3, 1.4, clock - _ooh_at)) if clock >= _ooh_at else 0.0
+	return clampf(maxf(goal, ooh), 0.0, 1.0)
+
+
+## Coaches step along their bench and turn toward the ball.
+func _move_coaches(ball: Vector3, dt: float) -> void:
+	for coach in _coaches:
+		var home: Vector3 = coach.get_meta("home")
+		var wanted := Vector3(home.x + clampf((ball.x - home.x) * 0.25, -1.4, 1.4), home.y, home.z)
+		coach.position = coach.position.move_toward(wanted, 0.9 * dt)
+		var to_ball := ball - coach.position
+		var yaw := atan2(to_ball.x, to_ball.z)
+		coach.rotation.y = lerp_angle(coach.rotation.y, yaw, minf(1.0, dt * 4.0))
 
 
 func goal_focus(clock: float) -> float:
@@ -88,6 +126,10 @@ func goal_focus(clock: float) -> float:
 
 
 func display(ball: Vector3, clock: float, dt: float) -> Vector3:
+	excitement = crowd_excitement(clock)
+	if _crowd != null:
+		_crowd.set_shader_parameter("excitement", excitement)
+	_move_coaches(ball, dt)
 	if clock >= _impact_at and clock - _impact_at < 0.15:
 		_dust.position = _impact
 		_dust.restart()

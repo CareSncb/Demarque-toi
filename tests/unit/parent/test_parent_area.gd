@@ -43,8 +43,12 @@ func test_pin_default_change_and_lock() -> void:
 	assert_false(after.is_default(), "no longer the default code")
 	assert_false(bool(after.check("0000", 100.0)["ok"]), "0000 no longer opens")
 	assert_true(bool(after.check("2468", 100.0)["ok"]), "the new code opens")
-	var saved := FileAccess.get_file_as_string(GATE)
-	assert_false(saved.contains("2468"), "the code is not kept in clear")
+	# The random salt and the fingerprint are hex text and may contain the
+	# digits "2468" by chance: check the stored values, not the raw text.
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GATE))
+	for key: String in saved:
+		assert_true(str(saved[key]) != "2468", "the code is not kept in clear (%s)" % key)
+	assert_eq(String(saved.get("hash", "")), (String(saved.get("salt", "")) + ":2468").sha256_text(), "only its salted fingerprint")
 
 
 ## A saved match as MatchHistory keeps it (only the parts the report reads).

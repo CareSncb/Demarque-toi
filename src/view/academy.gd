@@ -3,12 +3,16 @@ extends RefCounted
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
+var _uvs := PackedVector2Array()
+## While building a spectator: his own phase (UV.x), marked UV.y = 1.
+var _phase := -1.0
 var _indices := PackedInt32Array()
 var _shadow_indices := PackedInt32Array()
 var _box := BoxMesh.new()
 var _round := SphereMesh.new()
 var _rng := RandomNumberGenerator.new()
 var _shapes: Array = []
+const CROWD_SHADER := preload("res://src/shaders/crowd.gdshader")
 
 
 func _piece(at: Vector3, size: Vector3, tint: String, rounded := false, roll := 0.0) -> void:
@@ -23,6 +27,7 @@ func _piece(at: Vector3, size: Vector3, tint: String, rounded := false, roll := 
 		_points.append(at + rotation * (vertices[i] * size))
 		_normals.append(rotation * (normals[i] / size).normalized())
 		_colors.append(color)
+		_uvs.append(Vector2(_phase, 1.0) if _phase >= 0.0 else Vector2.ZERO)
 	# Keep roofs, boards, benches, poles and terraces in the shadow pass.
 	# Tiny crowd features and distant foliage never reach the playing area.
 	var casts := not rounded and maxf(size.x, maxf(size.y, size.z)) >= 1.0
@@ -53,6 +58,8 @@ func _parent(x: float, z: float, i: int, floor_y: float) -> void:
 	var shirt: String = ["ed7149", "2c526b", "ffbc45", "fff0cf", "388999"][i % 5]
 	var skin: String = ["9e6044", "e1a071", "f9c298"][i % 3]
 	var h := _rng.randf_range(0.92, 1.07)
+	# Phase from the seat position (no random draw: the scenery stays the same).
+	_phase = fposmod(x * 0.371 + z * 0.613 + floor_y * 1.7, 1.0)
 	for side: float in [-1.0, 1.0]:
 		_piece(base + Vector3(side * 0.079, 1.62 * h, 0.16), Vector3(0.036, 0.047, 0.028), "2e303d")
 	for side: float in [-1.0, 1.0]:
@@ -62,6 +69,7 @@ func _parent(x: float, z: float, i: int, floor_y: float) -> void:
 	_piece(base + Vector3.UP * 1.06 * h, Vector3(0.51, 0.76, 0.33), shirt)
 	_piece(base + Vector3.UP * 1.62 * h, Vector3(0.33, 0.38, 0.35), skin, true)
 	_piece(base + Vector3(0, 1.78 * h, -0.025), Vector3(0.36, 0.19, 0.39), "44333a" if i % 2 else "874b2c", true)
+	_phase = -1.0
 
 
 func _stand(x: float, z: float) -> void:
@@ -104,6 +112,52 @@ func _dugout(x: float, z: float, color: String) -> void:
 		_piece(Vector3(x + (i - 2.5) * 0.72, 0.65, z), Vector3(0.62, 0.56, 0.56), color)
 	_piece(Vector3(x, 2.05, z), Vector3(5.2, 0.18, 1.95), color)
 	_piece(Vector3(x, 1.91, z + 0.92), Vector3(5.15, 0.14, 0.15), "fff2cd")
+
+
+## A coach standing by his bench (lot 29): adult proportions, tracksuit in
+## the bench colour, a cap. Built at the origin, facing +z; the view turns
+## him toward the ball.
+func coach(tint: String, skin: String) -> MeshInstance3D:
+	_points.clear()
+	_normals.clear()
+	_colors.clear()
+	_uvs.clear()
+	_indices.clear()
+	_shadow_indices.clear()
+	_round.radial_segments = 8
+	_round.rings = 4
+	_shapes = [_box.surface_get_arrays(0), _round.surface_get_arrays(0)]
+	for side: float in [-1.0, 1.0]:
+		_piece(Vector3(side * 0.12, 0.45, 0.0), Vector3(0.17, 0.9, 0.2), "1d2b38")
+		_piece(Vector3(side * 0.12, 0.05, 0.05), Vector3(0.15, 0.1, 0.3), "f4f1e8")
+		_piece(Vector3(side * 0.34, 1.12, 0.03), Vector3(0.12, 0.62, 0.15), tint, false, side * 0.12)
+		_piece(Vector3(side * 0.37, 0.8, 0.05), Vector3(0.09, 0.1, 0.09), skin, true)
+	_piece(Vector3(0, 1.16, 0), Vector3(0.52, 0.66, 0.3), tint)
+	_piece(Vector3(0, 1.36, 0.155), Vector3(0.36, 0.05, 0.02), "fff2cd")
+	_piece(Vector3(0, 1.62, 0), Vector3(0.27, 0.31, 0.29), skin, true)
+	_piece(Vector3(0, 1.76, -0.01), Vector3(0.3, 0.1, 0.31), "263445", true)
+	_piece(Vector3(0, 1.74, 0.15), Vector3(0.24, 0.03, 0.14), "263445")
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _points
+	arrays[Mesh.ARRAY_NORMAL] = _normals
+	arrays[Mesh.ARRAY_COLOR] = _colors
+	arrays[Mesh.ARRAY_TEX_UV] = _uvs
+	arrays[Mesh.ARRAY_INDEX] = _indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _plain()
+	return node
+
+
+## The scenery material: vertex colours as albedo, matte.
+static func _plain() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	return mat
 
 
 func build(cfg: SimConfig) -> MeshInstance3D:
@@ -151,21 +205,30 @@ func build(cfg: SimConfig) -> MeshInstance3D:
 			_piece(at + Vector3(-sin(angle), cos(angle), 0) * 0.32, Vector3(0.06, 0.13, 0.045), "ffcf55", false, angle)
 		for s: float in [-1.0, 1.0]:
 			_piece(at + Vector3(s, 0.1, 0), Vector3(0.86, 0.09, 0.04), "4fb6af")
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _points
-	arrays[Mesh.ARRAY_NORMAL] = _normals
-	arrays[Mesh.ARRAY_COLOR] = _colors
-	arrays[Mesh.ARRAY_INDEX] = _indices
+	# Surface 0: the still scenery (plain material). Surface 1: the
+	# spectators, whose shader makes them sway and jump.
+	var still := PackedInt32Array()
+	var crowd := PackedInt32Array()
+	for t in range(0, _indices.size(), 3):
+		var target := crowd if _uvs[_indices[t]].y > 0.5 else still
+		target.append_array([_indices[t], _indices[t + 1], _indices[t + 2]])
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
+	for part: PackedInt32Array in [still, crowd]:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = _points
+		arrays[Mesh.ARRAY_NORMAL] = _normals
+		arrays[Mesh.ARRAY_COLOR] = _colors
+		arrays[Mesh.ARRAY_TEX_UV] = _uvs
+		arrays[Mesh.ARRAY_INDEX] = part
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _plain())
+	var mat := ShaderMaterial.new()
+	mat.shader = CROWD_SHADER
+	mesh.surface_set_material(1, mat)
 	var node := MeshInstance3D.new()
 	node.name = "Academy"
 	node.mesh = mesh
-	node.material_override = mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if GameData.quality()["sun_shadows"]:
 		var proxy := MeshInstance3D.new()

@@ -43,7 +43,8 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 26b | IA collective — partie 2 (styles d'équipe selon la difficulté, bloc, marquage stable) | Fait (gains limités) | `bilan-collectif26.md` |
 | 27 | Physique du ballon (poteaux, barre, frappes enroulées) | Fait | `bilan-ballon27.md` |
 | 28 | Gardiens (fermer l'angle, sorties aériennes, boxer) | Fait (relances en baisse) | `bilan-gardiens28.md` |
-| 29 | Graphismes | À faire | — |
+| 29 | Graphismes — partie 1 (public animé, entraîneurs) | Fait | `bilan-graphismes29.md` |
+| 29b | Graphismes — partie 2 (tissus, crampons, éclairage, pelouse, gestes des entraîneurs) | À faire | — |
 | 30 | Caméra | À faire | — |
 | 31 | Audio | À faire | — |
 | 32 | Progression | À faire | — |
@@ -139,6 +140,18 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
   `claim_catch`, `punch_speed`, `punch_lift`.
 - Mesure : `tools/measure_keepers.gd` (`open_fraction` est aussi utilisée
   par les tests).
+
+## Lot 29 — repères techniques
+
+- Public : `academy.gd` met les spectateurs (`_parent`) en surface 1 du
+  maillage `Academy` avec `crowd.gdshader` (UV.x = phase, UV.y = 1) ;
+  `FieldEffects` règle `excitement` (buts : `_cheer_at`, occasions :
+  `_ooh_at`).
+- Entraîneurs : `academy.coach(teinte, peau)` (sphères basse définition !),
+  placés par `PitchBuilder.build` (`CoachLeft`, `CoachRight`, méta `home`),
+  bougés par `FieldEffects._move_coaches`.
+- Les captures `--capture=*.jpg` sont en réalité du PNG ; pour recadrer,
+  charger avec `load_png_from_buffer`.
 
 ## Contenu attendu des lots suivants (cahier des charges)
 
