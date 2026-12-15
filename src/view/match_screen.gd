@@ -1116,13 +1116,17 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	var radius := GameData.view("ball_radius")
 	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][variant]
 	var scale_y := avatars[p.id].rig.skeleton.global_basis.y.length()
-	var rest := avatars[p.id].strike_point(p.pos, dir, foot, style)
 	var first_time := p.action == "shot" and bool(s.pending_shot.get("first_time", false))
 	plan["first_time"] = first_time
 	plan["strike_height"] = s.ball.height / scale_y if first_time else 0.0
+	var rest := avatars[p.id].strike_point(p.pos, dir, foot, style, plan.strike_height)
 	plan["rest"] = Vector3(rest.x, radius + (s.ball.height if first_time else 0.0), rest.y)
 	plan["at_impact"] = Vector3(s.ball.pos.x, radius + s.ball.height, s.ball.pos.y)
-	plan["incoming"] = (Vector3(s.ball.pos.x, s.ball.height, s.ball.pos.y) - start) / dt
+	# A reception may reposition the ball and reset its height. Sample
+	# the last free-flight interval before that correction.
+	if first_time or p.action == "control":
+		var prior: Vector3 = buffer.sample(p.action_time - 2.0 * dt).ball
+		plan["incoming"] = (start - prior) / dt
 	plan["ball_velocity"] = Vector3(s.ball.vel.x, s.ball.vz, s.ball.vel.y)
 	plan["aim"] = Vector3(target.x, 0.0, target.y) if kick else start
 	return plan

@@ -245,6 +245,20 @@ func duel(move: String, exit_side: float, t: float, ball: Vector3) -> void:
 	_brace(arm, Vector3(-side * 0.17, 0.025, 0.36), brace, 0.48 * smoothstep(0.37, 0.61, t))
 
 
+# Shared by the boot target and the displayed ball, in skeleton space.
+func volley_retraction(height: float) -> float:
+	return height * 0.23
+
+
+func cushion(plan: Dictionary, elapsed: float) -> float:
+	var incoming: Vector3 = plan.incoming
+	var velocity: Vector2 = plan.velocity
+	var pace := (Vector2(incoming.x, incoming.z) - velocity).length()
+	var depth := lerpf(0.045, 0.15, smoothstep(1.0, 12.0, pace))
+	# Offer the inside of the boot, then absorb the pass with a bent knee.
+	return depth * sin(clampf(elapsed / 0.105, -1.0, 1.0) * PI * 0.5)
+
+
 func strike(plan: Dictionary, elapsed: float) -> void:
 	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][plan["variant"]]
 	var left: bool = plan["foot"] == "left"
@@ -279,12 +293,15 @@ func strike(plan: Dictionary, elapsed: float) -> void:
 		if plan.get("first_time", false):
 			var height := float(plan.strike_height)
 			toe.y += height * (1.0 - 0.85 * finish) * (1.0 - 0.45 * wind)
-			toe.z += loading * 0.24 - height * 0.23
+			toe.z += loading * 0.24 - volley_retraction(height)
 			_turn("spine_02", Vector3.RIGHT, -height * 0.25, factor)
 		var recover := smoothstep(0.39, 0.91, phase)
 		toe = toe.lerp(Vector3(sign_x * 0.16, 0.04, 0.32), recover)
 		_turn("Head", Vector3.RIGHT, 0.17 * wind - 0.10 * finish, factor)
-	elif not control:
+	elif control:
+		toe.z = float(style.reach) - cushion(plan, elapsed)
+		toe.y = float(style.lift) + 0.045 * wind
+	else:
 		# A pass has a shorter, lower follow-through than a shot.
 		var contact_phase := clampf(elapsed / (prepare * 0.54), -1.0, 1.0)
 		var pass_swing := sin(PI * 0.5 * contact_phase)

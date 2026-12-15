@@ -425,3 +425,50 @@ func test_ground_kick_accelerates_into_contact() -> void:
 					last = toe
 					previous_speed = speed
 	screen.free()
+
+
+func test_volley_and_cushioned_reception() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 7)
+	screen.save.path = "user://reception22_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[4]
+	for fps: int in [30, 60]:
+		for foot: String in ["right", "left"]:
+			var soft := 0.0
+			for variant: String in ["receive", "intercept", "curve", "power"]:
+				a.clear_actions()
+				var volley := variant in ["curve", "power"]
+				var plan := screen.animator.plan("shot" if volley else "control", 1.0, variant, foot)
+				var style: Dictionary = GameData.read("view_tuning.json").strike_variants[variant]
+				var height := (0.26 if variant == "curve" else 0.49) if volley else 0.0
+				plan.first_time = volley
+				plan.strike_height = height / a.rig.skeleton.global_basis.y.length()
+				var point := a.strike_point(Vector2.ZERO, Vector2.RIGHT, foot, style, plan.strike_height)
+				plan.facing = Vector2.RIGHT
+				plan.velocity = Vector2.ZERO
+				plan.rest = Vector3(point.x, GameData.view("ball_radius") + height, point.y)
+				plan.at_impact = plan.rest
+				plan.ball_velocity = Vector3(16, 1, 0) if volley else Vector3.ZERO
+				plan.incoming = Vector3(-4, -1.3, -4) if volley else Vector3(-3 if variant == "receive" else -10, 0, 0)
+				a.queue_action(plan)
+				for frame in range(-8, 5):
+					var age := float(frame) / fps
+					a.update_actions(1.0 + age)
+					a.show_motion(Vector2.ZERO, Vector2.RIGHT, Vector2.ZERO)
+					var ball: Vector3 = plan.rest + age * (plan.incoming if age < 0 else plan.ball_velocity)
+					a.animate(ball)
+					var shown := a.touch_ball(ball)
+					if volley or age <= 0.0:
+						assert_true(shown.is_equal_approx(ball), "arrival and volley preserve flight")
+					if frame == 0:
+						var toe := a.rig.anchor_position(foot + "_foot")
+						assert_true(absf(toe.distance_to(shown) - 0.132) < 0.025, "contact at actual height")
+					if not volley and frame == 1:
+						var give := ball.x - shown.x
+						assert_true(give > 0.0 and give < 0.08, "controlled first touch")
+						if variant == "receive":
+							soft = give
+						else:
+							assert_true(give > soft, "faster delivery needs more cushioning")
+	screen.free()
