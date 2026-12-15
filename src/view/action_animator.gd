@@ -10,12 +10,15 @@ const CLIPS := {
 	"shot": {"state": "shot", "clip": ""},
 	"control": {"state": "control", "clip": ""},
 	"miscontrol": {"state": "control", "clip": ""},
-	"slide": {"state": "tackle", "clip": "tackle"},
+	"slide": {"state": "tackle", "clip": "idle"},
 	"tackle": {"state": "tackle", "clip": ""},
 	"roll_out": {"state": "save", "clip": "tech_save_catch"},
 	"save": {"state": "save", "clip": "tech_save_catch"},
 	"dive": {"state": "save", "clip": "tech_save_dive"},
-	"beaten": {"state": "react_hit", "clip": ""},
+	"beaten": {"state": "tackle", "clip": ""},
+	"fall": {"state": "react_hit", "clip": "idle"},
+	"stumble": {"state": "react_hit", "clip": "idle"},
+	"hurdle": {"state": "react_hit", "clip": "idle"},
 	"feint": {"state": "technique", "clip": "skill_elastico"},
 	"celebrate": {"state": "celebrate", "clip": ""},
 	"dejected": {"state": "dejected", "clip": ""},
@@ -63,7 +66,7 @@ func plan(action: String, action_time: float, variant: String = "", foot: String
 	var info: Dictionary = clip_info.get(clip, {"length": 0.5, "contact": 0.5})
 	var length := float(info.get("length", 0.5))
 	var contact := float(info.get("contact", 0.5))
-	if action in ["celebrate", "dejected", "beaten"]:
+	if action in ["celebrate", "dejected"]:
 		contact = 0.0
 	var duration := length
 	if contact > 0.0 and length * contact > view_delay:

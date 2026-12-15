@@ -7,6 +7,8 @@ extends RefCounted
 var state: MatchState
 var cfg: SimConfig
 var engine: TacticalEngine
+## Body contacts (set by MatchManager): fouls and balance after a tackle.
+var duels: DuelPhysics
 
 
 func _init(match_state: MatchState, tactical: TacticalEngine) -> void:
@@ -174,7 +176,15 @@ func tackle(defender: SimPlayer, carrier: SimPlayer) -> bool:
 		carrier.stun = cfg.t("tackle_stun") * 0.6
 		defender.set_action("tackle", state.clock)
 		state.log_event("tackle_won", defender.team, defender.id, {"against": carrier.id})
+		if duels != null:
+			duels.after_tackle(defender, carrier, true)
 		return true
+	# A missed tackle from behind usually clips the carrier's heels.
+	if duels != null and from_front < duels.d("tackle_foul_cos") and state.rng.randf() < duels.d("foul_behind_chance"):
+		defender.stun = cfg.t("beaten_stun")
+		defender.set_action("tackle", state.clock)
+		duels.foul(defender, carrier, "tackle")
+		return false
 	defender.stun = cfg.t("beaten_stun")
 	defender.set_action("tackle" if defender.is_human else "beaten", state.clock)
 	# Keep a move already started by the child through the missed challenge.

@@ -15,6 +15,8 @@ var brains: Array[TeamBrain] = []
 var controller := PlayerController.new()
 var human_id := -1
 var _assign_timer := 0.0
+## Body contacts, falls, fouls and slide contacts (lot 24).
+var duels: DuelPhysics
 
 
 ## Creates the 10 players and the kickoff. `human_role` ("" = all AI) is the
@@ -32,6 +34,7 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 	actions = BallActions.new(state, engine)
 	ai = AIPlayerController.new(state, engine, actions)
 	brains = [TeamBrain.new(0, state, engine), TeamBrain.new(1, state, engine)]
+	attach_duels()
 	var skills := [cfg.t("team_skill_home"), cfg.t("team_skill_away")]
 	var speeds := [cfg.t("team_speed_home"), cfg.t("team_speed_away")]
 	for team in 2:
@@ -54,6 +57,12 @@ func setup(seed: int, human_role: String = "", config: SimConfig = null, control
 				human_id = p.id
 			state.players.append(p)
 	_kickoff(0, true)
+
+
+## Creates the contact rules for the current state (also after a restore).
+func attach_duels() -> void:
+	duels = DuelPhysics.new(state)
+	actions.duels = duels
 
 
 ## The child's player, or null.
@@ -83,6 +92,7 @@ func step(dt: float) -> void:
 	state.clock += dt
 	for p in state.players:
 		p.tick_timers(dt)
+	duels.step(dt)
 	if not state.restart.is_empty():
 		_update_restart(dt)
 		if state.restart.get("kind") == "kickoff":
@@ -112,6 +122,8 @@ func step(dt: float) -> void:
 			_guard_goal(p)
 		if _sliding(p):
 			_slide_step(p, dt)
+		elif duels.grounded(p):
+			duels.ground_step(p, dt)
 		else:
 			p.steer(dt, cfg)
 		if p.run_kind == "double_run":
@@ -122,7 +134,11 @@ func step(dt: float) -> void:
 	_separate()
 	_keep_in_bounds()
 	if state.in_play():
+		duels.evasions()
 		_tackles()
+		if _whistle_foul():
+			_check_clock()
+			return
 		_carry_ball(dt)
 		var carrier := state.carrier()
 		if _guided(carrier):
@@ -130,11 +146,15 @@ func step(dt: float) -> void:
 		else:
 			state.ball.step(dt, cfg)
 		_contacts()
+		duels.deflect_ball(_sliding)
 		_check_possession()
 		_check_out_of_play()
 	else:
 		var spot: Vector2 = state.restart["spot"]
-		state.ball.place(spot)
+		if state.restart.get("kind") == "free_kick":
+			_bring_ball_back(spot, dt)
+		else:
+			state.ball.place(spot)
 	_check_clock()
 
 
@@ -148,7 +168,7 @@ func _think(dt: float) -> void:
 	for p in state.players:
 		# The child takes over again once he has the ball: walking to a restart
 		# spot is automatic, or the match would wait for him forever.
-		if _sliding(p) or p.dives_until > state.clock:
+		if _sliding(p) or p.dives_until > state.clock or duels.grounded(p):
 			if p.is_human:
 				controller.take_slide()
 				controller.take_tackle()
@@ -173,6 +193,11 @@ func _think(dt: float) -> void:
 			if int(state.pending_pass.get("target_id", -1)) == p.id:
 				p.scanned_until = state.clock + float(cfg.tuning.team_play.scan_seconds)
 		ai.think(p, brains[p.team])
+		if p.wants_slide:
+			p.wants_slide = false
+			if can_slide(p):
+				_begin_slide(p)
+				continue
 		if not p.traits.is_empty() and not p.is_keeper:
 			var tired := minf(1.0, state.clock / float(cfg.tuning.team_play.fatigue_seconds))
 			p.desired_speed *= lerpf(1.0, float(p.traits.endurance), tired)
@@ -236,7 +261,7 @@ func _sliding(p: SimPlayer) -> bool:
 
 
 func can_slide(p: SimPlayer) -> bool:
-	if not cfg.flag("slide_tackles") or not state.in_play() or p.tackle_cooldown > 0.0 or p.dives_until > state.clock:
+	if not cfg.flag("slide_tackles") or not state.in_play() or p.tackle_cooldown > 0.0 or p.dives_until > state.clock or p.stun > 0.0:
 		return false
 	var c := state.carrier()
 	if c != null and (c.team == p.team or c.has_gloves_on_ball or state.clock < c.settle_until):
@@ -247,18 +272,21 @@ func can_slide(p: SimPlayer) -> bool:
 
 
 func _begin_slide(p: SimPlayer) -> void:
-	var aim := state.ball.pos + state.ball.vel.limit_length(4.0) * 0.12
+	var aim := duels.slide_aim(p)
 	p.slide_dir = p.pos.direction_to(aim)
 	if p.slide_dir.is_zero_approx():
 		p.slide_dir = p.facing
 	p.facing = p.slide_dir
 	p.slide_started = state.clock
 	p.slide_contact = false
+	p.slide_ball_at = -100.0
+	p.slide_body_hit = false
 	p.challenge_until = -1.0
 	p.wants_tackle = false
 	p.tackle_cooldown = cfg.t("slide_cooldown")
 	p.set_action("slide", state.clock)
 	state.log_event("slide", p.team, p.id)
+	duels.slide_started(p)
 
 
 func _slide_step(p: SimPlayer, dt: float) -> void:
@@ -275,31 +303,7 @@ func _slide_step(p: SimPlayer, dt: float) -> void:
 
 
 func _slide_ball(p: SimPlayer, c: SimPlayer) -> bool:
-	var age := state.clock - p.slide_started
-	if p.slide_contact or age < 0.065 or age > cfg.t("slide_drive") or state.ball.height > 0.33:
-		return false
-	if c != null and (c.team == p.team or c.has_gloves_on_ball or state.clock < c.settle_until):
-		return false
-	var offset := state.ball.pos - p.pos
-	var reach := cfg.t("slide_reach") * smoothstep(0.0, 0.16, age)
-	var closest := p.slide_dir * clampf(offset.dot(p.slide_dir), 0.0, reach)
-	if offset.distance_to(closest) > cfg.t("player_radius") + 0.12:
-		return false
-	p.slide_contact = true
-	state.carrier_id = -1
-	state.ball.kick(p.slide_dir, 4.2)
-	state.last_touch_team = p.team
-	state.last_touch_id = p.id
-	if c != null:
-		c.stun = cfg.t("tackle_stun") * 0.48
-		state.log_event("tackle_won", p.team, p.id, {"against": c.id, "sliding": true})
-	elif not state.pending_pass.is_empty() and state.pending_pass.team != p.team:
-		state.log_event("interception", p.team, p.id, {"from": state.pending_pass.from})
-	elif not state.pending_shot.is_empty() and state.pending_shot.team != p.team:
-		state.log_event("block", p.team, p.id)
-	state.pending_pass = {}
-	state.pending_shot = {}
-	return true
+	return duels.slide_contacts(p, c)
 
 
 func can_challenge(p: SimPlayer) -> bool:
@@ -338,7 +342,10 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			p.set_action("cutback" if controller.last_heading.dot(heading) < cfg.t("reverse_cos") else "elastico", state.clock)
 		controller.last_heading = heading
 		controller.flick_age = 0.0
-	if carrying and not p.must_pass and controller.take_tackle() and controller.recovery <= 0.0:
+	var slider := _incoming_slide(p) if carrying else null
+	if slider != null and controller.take_tackle():
+		duels.evade(p, slider)
+	elif carrying and not p.must_pass and controller.take_tackle() and controller.recovery <= 0.0:
 		var threat := nearest_threat(p)
 		if threat != null:
 			controller.protecting = strength < cfg.t("run_threshold")
@@ -402,20 +409,43 @@ func _drive_human(p: SimPlayer, dt: float) -> void:
 			p.challenge_until = -1.0
 
 
+# Several passes so a body pushed out of one overlap never ends inside
+# another. Momentum is exchanged on the first pass only.
+## An opponent sliding at `p` close enough to be hopped over, or null.
+func _incoming_slide(p: SimPlayer) -> SimPlayer:
+	for o in state.players:
+		if o.team != p.team and _sliding(o) and not o.slide_contact and state.clock - o.slide_started <= cfg.t("slide_drive"):
+			if o.pos.distance_to(p.pos) <= duels.d("evade_distance") * 1.4 and o.slide_dir.dot(o.pos.direction_to(p.pos)) > 0.5:
+				return o
+	return null
+
+
 func _separate() -> void:
 	var min_gap := cfg.t("player_radius") * 2.0
-	for i in state.players.size():
-		for j in range(i + 1, state.players.size()):
-			var a := state.players[i]
-			var b := state.players[j]
-			var delta := b.pos - a.pos
-			var dist := delta.length()
-			if dist < min_gap:
-				var push := (delta / dist if dist > 0.001 else Vector2(1, 0)) * (min_gap - dist) * 0.5
-				a.pos -= push
-				b.pos += push
-				if a.team != b.team and state.in_play() and dist > 0.001:
-					_shoulder_contact(a, b, delta / dist)
+	var touch := min_gap + duels.d("lean_gap")
+	var live := state.in_play()
+	for pass_index in 3:
+		var moved := false
+		for i in state.players.size():
+			for j in range(i + 1, state.players.size()):
+				var a := state.players[i]
+				var b := state.players[j]
+				var delta := b.pos - a.pos
+				var dist := delta.length()
+				if dist >= touch:
+					continue
+				var rival := a.team != b.team and live and dist > 0.001
+				if rival and pass_index == 0:
+					duels.lean(a, b, delta / dist)
+				if dist < min_gap:
+					var push := (delta / dist if dist > 0.001 else Vector2(1, 0)) * (min_gap - dist) * 0.5
+					a.pos -= push
+					b.pos += push
+					moved = true
+					if rival and pass_index == 0:
+						_shoulder_contact(a, b, delta / dist)
+		if not moved:
+			break
 
 
 # Exchange momentum only along the contact normal. Preserve running along
@@ -426,7 +456,7 @@ func _shoulder_contact(a: SimPlayer, b: SimPlayer, normal: Vector2) -> void:
 		return
 	if state.clock - maxf(a.impact_at, b.impact_at) < cfg.t("shoulder_recovery"):
 		return
-	if _sliding(a) or _sliding(b) or maxf(a.dives_until, b.dives_until) > state.clock:
+	if _sliding(a) or _sliding(b) or maxf(a.dives_until, b.dives_until) > state.clock or duels.grounded(a) or duels.grounded(b):
 		return
 	if a.has_gloves_on_ball or b.has_gloves_on_ball:
 		return
@@ -437,6 +467,7 @@ func _shoulder_contact(a: SimPlayer, b: SimPlayer, normal: Vector2) -> void:
 	b.impact = impulse
 	a.impact_at = state.clock
 	b.impact_at = state.clock
+	duels.after_impulse(a, b, normal, impulse, closing)
 
 
 func _keep_in_bounds() -> void:
@@ -444,6 +475,16 @@ func _keep_in_bounds() -> void:
 	for p in state.players:
 		p.pos.x = clampf(p.pos.x, -cfg.half_length - margin, cfg.half_length + margin)
 		p.pos.y = clampf(p.pos.y, -cfg.half_width - margin, cfg.half_width + margin)
+
+
+## Restarts with a free kick when DuelPhysics whistled a foul this step.
+func _whistle_foul() -> bool:
+	if duels.whistle.is_empty():
+		return false
+	var call := duels.whistle
+	duels.whistle = {}
+	_start_restart("free_kick", int(call.team), call.spot)
+	return true
 
 
 func _tackles() -> void:
@@ -454,7 +495,8 @@ func _tackles() -> void:
 	if c == null or c.has_gloves_on_ball or state.clock < c.settle_until:
 		return
 	for p in state.players:
-		if p.wants_tackle and p.team != c.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range"):
+		# The leg must be able to reach the ball, not only the carrier's body.
+		if p.wants_tackle and p.team != c.team and p.pos.distance_to(c.pos) < cfg.t("tackle_range") and p.pos.distance_to(state.ball.pos) <= duels.d("tackle_ball_reach"):
 			actions.tackle(p, c)
 			return
 
@@ -786,13 +828,17 @@ func _start_restart(kind: String, team: int, spot: Vector2) -> void:
 	state.pending_pass = {}
 	state.pending_shot = {}
 	state.carrier_id = -1
-	state.ball.place(spot)
+	# After a whistle the ball rolls on and is brought back: never a jump.
+	if kind != "free_kick":
+		state.ball.place(spot)
 	for member in state.players:
 		member.has_gloves_on_ball = false
 		member.dives_until = -1.0
 		member.call_until = -1.0
 		member.challenge_until = -1.0
-		member.slide_started = -100.0
+		member.evade_at = -1.0
+		if kind != "free_kick":
+			member.slide_started = -100.0
 		member.settle_until = -1.0
 		member.assisted_by = -1
 		member.run_kind = ""
@@ -833,7 +879,7 @@ func _update_restart(dt: float) -> void:
 		if p.team != team and p.target.distance_to(spot) < min_gap:
 			p.target = spot + (p.target - spot).normalized() * min_gap if p.target != spot else spot + Vector2(-state.attack_sign(team) * min_gap, 0.0)
 	var taker := state.player(r["taker"])
-	if float(r["timer"]) <= 0.0 and taker.pos.distance_to(spot) < 0.9:
+	if float(r["timer"]) <= 0.0 and taker.pos.distance_to(spot) < 0.9 and state.ball.pos.distance_to(spot) < 0.05:
 		var kind: String = r["kind"]
 		if kind == "kickoff":
 			for brain in brains:
@@ -847,7 +893,7 @@ func _update_restart(dt: float) -> void:
 		taker.job = "carry"
 		taker.hold_timer = cfg.t("keeper_hold_time")
 		taker.think_timer = 0.0
-		taker.must_pass = kind == "kickoff" or kind == "goal_kick" or kind == "corner" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
+		taker.must_pass = kind == "kickoff" or kind == "goal_kick" or kind == "corner" or kind == "free_kick" or (kind == "kick_in" and not cfg.flag("kick_in_dribble_allowed"))
 		if not taker.traits.is_empty() and kind in ["kick_in", "corner"]:
 			# Face the field and stop the approach before playing from the line.
 			taker.vel = Vector2.ZERO
@@ -856,6 +902,40 @@ func _update_restart(dt: float) -> void:
 			taker.dribble_dir = Vector2.ZERO
 			taker.kick_cooldown = 0.0
 		state.ball.place(spot)
+
+
+## Free kick: the ball finishes rolling, then is carried back to the spot,
+## around the bodies (a fallen player is still lying on the turf).
+func _bring_ball_back(spot: Vector2, dt: float) -> void:
+	var ball := state.ball
+	if ball.vel.length() > duels.d("ball_return_speed") or ball.height > 0.0:
+		ball.step(dt, cfg)
+		duels.deflect_ball(_sliding)
+		return
+	ball.vel = Vector2.ZERO
+	ball.height = 0.0
+	ball.vz = 0.0
+	var step := duels.d("ball_return_speed") * dt
+	if ball.pos.distance_to(spot) <= step:
+		ball.pos = spot
+		return
+	var clear := duels.d("ball_return_clearance")
+	var dir := ball.pos.direction_to(spot)
+	for p in state.players:
+		var rel := p.pos - ball.pos
+		var near := clear + duels.d("ball_return_lookahead")
+		if rel.length() >= near or rel.dot(dir) <= 0.0 or p.pos.distance_to(spot) < clear:
+			continue
+		var side := dir.orthogonal()
+		if side.dot(rel) > 0.0:
+			side = -side
+		dir = (dir + side * 2.0 * (1.0 - rel.length() / near)).normalized()
+	var next := ball.pos + dir * step
+	for p in state.players:
+		var rel := next - p.pos
+		if rel.length() < clear and p.pos.distance_to(spot) >= clear and rel.length() > 0.001:
+			next = p.pos + rel.normalized() * clear
+	ball.pos = next
 
 
 func _kickoff(team: int, immediate: bool) -> void:
@@ -876,6 +956,10 @@ func _kickoff(team: int, immediate: bool) -> void:
 		p.mark_id = -1
 		p.job = "shape"
 		p.stun = 0.0
+		p.balance_loss = 0.0
+		p.down_until = -1.0
+		p.rise_until = -1.0
+		p.evade_until = -1.0
 		p.kick_cooldown = 0.0
 		p.tackle_cooldown = 0.0
 		p.think_timer = 0.0

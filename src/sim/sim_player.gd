@@ -102,7 +102,8 @@ var job := "shape"
 ## Opponent id this player marks (job "mark"), else -1.
 var mark_id := -1
 ## Last visible action, for presentation and statistics: run, pass, shot,
-## control, miscontrol, dribble, shield, tackle, beaten, save, dive.
+## control, miscontrol, dribble, shield, tackle, beaten, save, dive, slide,
+## stumble, fall, hurdle.
 var action := "idle"
 var action_time := 0.0
 
@@ -124,6 +125,26 @@ var challenge_until := -1.0
 var slide_started := -100.0
 var slide_dir := Vector2.ZERO
 var slide_contact := false
+## Lot 24 body contacts (DuelPhysics). Time the slide met the ball, and
+## whether its legs already met a body.
+var slide_ball_at := -100.0
+var slide_body_hit := false
+## Set by the AI when it wants to slide this tick.
+var wants_slide := false
+## Imbalance from contacts: 0 steady, stumbles then falls past thresholds.
+var balance_loss := 0.0
+## On the turf until down_until, getting up until rise_until.
+var down_until := -1.0
+var rise_until := -1.0
+## Field direction the body was pushed in by the last stumble or fall.
+var reaction_dir := Vector2.ZERO
+## Shoulder to shoulder with an opponent: direction to him, last time touched.
+var lean_normal := Vector2.ZERO
+var lean_at := -100.0
+## Evasion of a sliding tackle: decided for evade_at, in the air until evade_until.
+var evade_at := -1.0
+var evade_from := -1
+var evade_until := -1.0
 ## A restart taker that must pass (goal kick, corner).
 var must_pass := false
 

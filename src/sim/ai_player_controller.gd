@@ -169,6 +169,9 @@ func _press(p: SimPlayer) -> void:
 	_go(p, target_for(p, null, p.target)["point"], true)
 	if c.has_gloves_on_ball:
 		return
+	if _slide_chance(p, c):
+		p.wants_slide = true
+		return
 	var close := p.pos.distance_to(c.pos) < cfg.t("press_distance") + 1.0
 	if close and p.tackle_cooldown <= 0.0 and p.stun <= 0.0 and cfg.flag("standing_tackles"):
 		# Step in when the ball is away from the carrier's body, or the carrier
@@ -180,6 +183,24 @@ func _press(p: SimPlayer) -> void:
 		if ball_off or facing_away or eager:
 			p.wants_tackle = true
 			_go(p, state.ball.pos, true)
+
+
+## A defender chasing a runner who is getting away may slide at the ball.
+## The manager still checks the rules (can_slide) before the slide starts.
+func _slide_chance(p: SimPlayer, c: SimPlayer) -> bool:
+	if not cfg.flag("slide_tackles") or p.is_keeper or p.tackle_cooldown > 0.0 or p.stun > 0.0 or c.has_gloves_on_ball:
+		return false
+	var rules: Dictionary = cfg.tuning.duels
+	var gap := p.pos.distance_to(state.ball.pos)
+	if gap < float(rules.ai_slide_min) or gap > float(rules.ai_slide_max) or state.ball.height > 0.3:
+		return false
+	# From the side only: a runner coming at us is jockeyed, one fleeing straight away is out of reach.
+	var angle := c.vel.normalized().dot(c.pos.direction_to(p.pos))
+	if c.vel.length() < float(rules.ai_slide_runner_speed) or angle > 0.2 or angle < -0.7:
+		return false
+	var chances: Array = rules.ai_slide_chance
+	var level := clampi(int(cfg.tuning.get("ai_level", 2)), 0, chances.size() - 1)
+	return state.rng.randf() < float(chances[level])
 
 
 ## Marking spot: goal-side of the man, shaded toward the ball to cut the pass

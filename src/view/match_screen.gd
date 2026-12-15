@@ -998,12 +998,17 @@ func render(delta: float) -> void:
 			# Half-open hips: keep running while watching the passer.
 			watch = velocities[i].normalized().slerp(watch.normalized(), 0.38)
 		avatar.show_motion(positions[i], facings[i], velocities[i], watch)
-		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3, view.impacts[i])
+		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3, view.impacts[i], view.leans[i])
 		if view.hands == i:
 			displayed = avatar.gloves()
 		elif view.hands == -1 and avatar._keeper:
 			displayed = avatar.save_contact(displayed)
 		_shadows.set_instance_transform(i, Transform3D(Basis.IDENTITY, avatar.position + Vector3.UP * 0.012))
+		if view.hands == -1 and avatar.gesture.get("won", false):
+			var tackle_age := absf(view_time - float(avatar.gesture["contact_at"]))
+			if tackle_age < nearest:
+				nearest = tackle_age
+				displayed = avatar.tackle_contact(ball)
 		if view.hands == -1 and not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
 			var age := absf(view_time - float(avatar.gesture["contact_at"]))
 			if age < nearest:
@@ -1062,6 +1067,8 @@ func _play_sounds(child_velocity: Vector2, delta: float) -> void:
 func _gesture(p: SimPlayer) -> Dictionary:
 	var s := manager.state
 	var dt := manager.cfg.t("fixed_dt")
+	if p.action in ["stumble", "fall", "hurdle"]:
+		return _reaction_plan(p)
 	var before := buffer.sample(p.action_time - dt)
 	var start: Vector3 = before["ball"]
 	var previous: Vector2 = before["facing"][p.id]
@@ -1083,9 +1090,16 @@ func _gesture(p: SimPlayer) -> Dictionary:
 			if e["type"] == "interception" and e["player"] == p.id:
 				variant = "intercept"
 	var foot := ActionAnimator.kicking_foot(dir, Vector2(start.x, start.z) - from)
-	var plan := animator.plan(p.action, p.action_time, variant, foot)
-	plan["facing"] = dir
+	var challenge := p.action in ["tackle", "beaten"]
+	var facing := previous.slerp(dir, 0.5).normalized() if challenge and not previous.is_zero_approx() else dir
+	if challenge:
+		# Half turned to the ball, reach with the leg on the ball's side of that body.
+		foot = ActionAnimator.kicking_foot(facing, Vector2(start.x, start.z) - from)
+	var plan := animator.plan("tackle" if challenge else p.action, p.action_time, variant, foot)
+	plan["facing"] = facing
 	plan["velocity"] = p.vel
+	if challenge:
+		plan["won"] = _won_tackle(p)
 	if p.action == "slide":
 		plan.start = p.action_time
 		plan.contact_at = p.action_time + 0.18
@@ -1093,6 +1107,9 @@ func _gesture(p: SimPlayer) -> Dictionary:
 		plan.full_duration = plan.duration
 		plan.skip = 0.0
 		plan.facing = p.slide_dir
+		plan.drive = manager.cfg.t("slide_drive")
+		plan.foot = ActionAnimator.kicking_foot(p.slide_dir, Vector2(start.x, start.z) - from)
+		plan.won = false
 	if p.action == "save":
 		plan.catch_height = clampf(start.y + GameData.view("ball_radius"), 0.12, 1.65)
 		plan.facing = Vector2(s.attack_sign(p.team), 0.0)
@@ -1132,11 +1149,51 @@ func _gesture(p: SimPlayer) -> Dictionary:
 	return plan
 
 
+## A tackle won by `p` on this step (the event is logged with the action).
+func _won_tackle(p: SimPlayer) -> bool:
+	var s := manager.state
+	for i in range(s.events.size() - 1, -1, -1):
+		var e := s.events[i]
+		if float(e["t"]) < s.clock - 0.001:
+			break
+		if e["type"] == "tackle_won" and int(e["player"]) == p.id:
+			return true
+	return false
+
+
+## Layered reactions to contacts. Falls replace the body pose (idle base),
+## stumbles and hurdles play over the running cycle.
+func _reaction_plan(p: SimPlayer) -> Dictionary:
+	var cfg := manager.cfg
+	var duels: Dictionary = cfg.tuning.duels
+	var plan := {"action": p.action, "state": "react_hit", "clip": "idle", "variant": "", "foot": "right",
+		"start": p.action_time, "contact_at": p.action_time, "skip": 0.0, "dir": p.reaction_dir}
+	match p.action:
+		"fall":
+			# Let the running clip hand over to the procedural fall.
+			plan.contact_at = p.action_time + GameData.view("blend_seconds")
+			plan.ground = float(duels.fall_ground)
+			plan.duration = float(duels.fall_ground) + float(duels.fall_rise) + GameData.view("fall_extra_seconds")
+			plan.facing = p.facing
+		"stumble":
+			plan.overlay = true
+			plan.duration = GameData.view("stumble_seconds")
+			plan.severity = clampf(0.55 + p.balance_loss * 0.6, 0.55, 1.0)
+		"hurdle":
+			plan.overlay = true
+			plan.duration = float(duels.evade_seconds) + GameData.view("hurdle_extra_seconds")
+			plan.side = p.skill_side
+	plan.full_duration = plan.duration
+	return plan
+
+
 func _collect_actions() -> void:
 	var state := manager.state
 	for p in state.players:
 		if p.impact_at == state.clock:
 			avatars[p.id].prepare_contact(p.impact_at, p.impact)
+		if p.slide_ball_at == state.clock:
+			avatars[p.id].register_contact(p.slide_ball_at)
 		if p.action_time != _last_action_time[p.id]:
 			_last_action_time[p.id] = p.action_time
 			if ActionAnimator.has_clip(p.action):
@@ -1156,6 +1213,8 @@ func _collect_actions() -> void:
 				var plan := animator.plan(kind, float(e["t"]) + 0.3)
 				avatars[p.id].queue_action(plan)
 			_show_banner(GameData.text("goal"), float(e["t"]) + animator.view_delay)
+		elif e["type"] == "foul":
+			_show_banner(GameData.text("foul"), float(e["t"]) + animator.view_delay)
 		elif e["type"] == "half_time":
 			_show_banner(GameData.text("half_time"), float(e["t"]))
 		elif e["type"] == "full_time":

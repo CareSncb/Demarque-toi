@@ -33,6 +33,11 @@ var _drive := 0.0
 var _stride_velocity := Vector2.ZERO
 var _stride_initialized := false
 var _plant_weight := 1.0
+## Lot 24: a reaction layered on the running cycle (stumble, hurdle).
+var reaction: Dictionary = {}
+var _reaction_local := Vector2.ZERO
+var _lean_weight := 0.0
+var _lean_local := Vector2.ZERO
 
 
 ## Builds the look of `player` in `team`'s kit.
@@ -59,6 +64,8 @@ func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2, watch: 
 	var striking := not gesture.is_empty() and not _gesture_facing.is_zero_approx()
 	if striking:
 		look = _gesture_facing
+	elif not reaction.is_empty() and reaction.has("facing"):
+		look = reaction.facing
 	if look.length() > 0.01:
 		var wanted := look.normalized()
 		if _heading.is_zero_approx():
@@ -111,7 +118,11 @@ func update_actions(view_time: float) -> void:
 	_time = view_time
 	var still: Array[Dictionary] = []
 	for plan in _pending:
-		if view_time >= float(plan["start"]):
+		if view_time >= float(plan["start"]) and plan.get("overlay", false):
+			if view_time < float(plan["start"]) + float(plan["duration"]):
+				reaction = plan
+				_reaction_local = Vector2.ZERO
+		elif view_time >= float(plan["start"]):
 			if view_time < float(plan["start"]) + float(plan["duration"]):
 				gesture = plan
 				pose.reset()
@@ -124,12 +135,40 @@ func update_actions(view_time: float) -> void:
 		else:
 			still.append(plan)
 	_pending = still
+	if not reaction.is_empty() and view_time >= float(reaction.start) + float(reaction.duration):
+		reaction = {}
 	if _busy_until > 0.0 and view_time >= _busy_until:
 		_busy_until = -1.0
 		_gesture_facing = Vector2.ZERO
 		rig.play_state("run", 0.1)
 		gesture = {}
 		rig.set_expression("neutral")
+
+
+# The simulation confirmed the touch of a slide or a standing tackle at `at`.
+# The boot is timed on it, and the shown ball meets the boot there.
+func register_contact(at: float) -> void:
+	for plan in _pending + [gesture]:
+		if plan.get("action", "") in ["slide", "tackle"] and absf(float(plan.contact_at) - at) < 0.6:
+			plan["contact_at"] = at
+			plan["won"] = true
+
+
+## Shown ball near a confirmed tackle contact: drawn onto the tackling boot.
+func tackle_contact(ball: Vector3) -> Vector3:
+	if gesture.is_empty() or not gesture.get("won", false) or not gesture.action in ["slide", "tackle"]:
+		return ball
+	var age := _time - float(gesture.contact_at)
+	var window := GameData.view("tackle_contact_window")
+	if absf(age) >= window:
+		return ball
+	var boot := rig.anchor_position(str(gesture.foot) + "_foot")
+	var radius := GameData.view("ball_radius")
+	var meet := boot + (ball - boot).normalized() * (radius + GameData.view("boot_contact_offset"))
+	meet.y = maxf(meet.y, radius)
+	if meet.distance_to(ball) > GameData.view("tackle_contact_reach"):
+		return ball
+	return ball.lerp(meet, 1.0 - smoothstep(0.0, window, absf(age)))
 
 
 # The delayed view lets a runner set the shoulder just before impact.
@@ -168,7 +207,7 @@ func gloves() -> Vector3:
 	return centre
 
 
-func animate(ball: Vector3, defending := false, holding := false, calling := false, impact := Vector2.ZERO) -> void:
+func animate(ball: Vector3, defending := false, holding := false, calling := false, impact := Vector2.ZERO, lean := Vector2.ZERO) -> void:
 	rig.animation_tree.advance(_dt)
 	var cycle := fposmod(_time + _rhythm * _blink_period, _blink_period)
 	rig.blink(gesture.is_empty() and cycle > _blink_period - 0.105)
@@ -177,6 +216,10 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		target = gesture["aim"]
 	pose.gaze(target, _dt, _lean)
 	_signal_weight = move_toward(_signal_weight, 1.0 if calling else 0.0, _dt * 6.0)
+	# Shoulder to shoulder: ease in and out, never snap.
+	if not lean.is_zero_approx():
+		_lean_local = Vector2(-_heading.cross(lean), _heading.dot(lean))
+	_lean_weight = move_toward(_lean_weight, clampf(lean.length(), 0.0, 1.0), _dt * 5.0)
 	if gesture.is_empty():
 		var ready := 1.0 - smoothstep(0.45, 0.90, _speed / max_speed) if defending and not holding else 0.0
 		_stance = lerpf(_stance, ready, 1.0 - exp(-_dt * 14.0))
@@ -188,6 +231,17 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		pose.stride(_local, _stride_velocity.length(), _dt, _hz, _plant_weight)
 		if not holding:
 			pose.balance(_local, _stride_velocity.length() / max_speed, _drive, _time + _rhythm * 3.0, _stance, _signal_weight)
+		if _lean_weight > 0.01 and not holding and not _keeper:
+			pose.shoulder_duel(_lean_local, _lean_weight, _time)
+		if not reaction.is_empty():
+			var dir: Vector2 = reaction.get("dir", Vector2.ZERO)
+			if _reaction_local.is_zero_approx():
+				_reaction_local = Vector2(-_heading.cross(dir), _heading.dot(dir))
+			var t := clampf((_time - float(reaction.start)) / float(reaction.duration), 0.0, 1.0)
+			if reaction.action == "stumble":
+				pose.stumble(_reaction_local, t, float(reaction.get("severity", 1.0)))
+			elif reaction.action == "hurdle":
+				pose.hurdle(t, float(reaction.get("side", 1.0)))
 		var age := _time - _brace_at
 		if age >= -0.115 and age < 0.075 and not holding:
 			var brace := smoothstep(-0.115, -0.01, age) * (1.0 - smoothstep(0.0, 0.075, age))
@@ -208,7 +262,12 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 		var progress := clampf((_time - float(gesture.start)) / float(gesture.duration), 0.0, 1.0)
 		pose.duel(gesture.move, float(gesture.get("side", 1.0)), progress, ball)
 	elif gesture.action == "slide":
-		pose.slide(gesture, _time)
+		pose.slide(gesture, _time, ball)
+	elif gesture.action == "fall":
+		if not gesture.has("push_local"):
+			var dir: Vector2 = gesture.get("dir", Vector2.ZERO)
+			gesture["push_local"] = Vector2(-_heading.cross(dir), _heading.dot(dir))
+		pose.fall(gesture, _time)
 	elif gesture.action == "tackle":
 		pose.challenge(gesture, _time - float(gesture.contact_at), ball)
 	elif gesture["variant"] != "":
@@ -253,6 +312,8 @@ func is_busy() -> bool:
 ## Forgets queued and playing gestures (the shown time jumps: replay).
 func clear_actions() -> void:
 	_pending.clear()
+	reaction = {}
+	_lean_weight = 0.0
 	_save_time = -100.0
 	_brace_at = -100.0
 	pose.reset()

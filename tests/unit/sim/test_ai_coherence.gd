@@ -219,7 +219,8 @@ func test_team_play_six_minutes() -> void:
 	for level in [0, 4]:
 		var good := 0
 		var attempted := 0
-		for seed in SEEDS:
+		# Six matches: with physical duels three were too few to read a rate.
+		for seed in SEEDS + [1, 2, 3]:
 			var m := MatchManager.new()
 			m.setup(seed, "", Difficulty.load_default().sim_config(level))
 			m.run_seconds(360.0)
@@ -340,6 +341,8 @@ func test_counterpress_after_loose_ball() -> void:
 		game._tackles()
 		assert_eq(child.tackle_cooldown, 0.0, "no remote tackle")
 		rival.pos = Vector2.RIGHT
+		# A standing tackle needs the ball within leg reach (lot 24).
+		game.state.ball.place(Vector2.RIGHT * 0.75)
 		game._drive_human(child, dt)
 		game._tackles()
 		assert_eq(child.action, "tackle", "press survives possession change")
@@ -651,6 +654,8 @@ func test_sliding_tackle_commits_and_recovers() -> void:
 	c.pos = Vector2(2.2, 0)
 	c.think_timer = 4.0
 	c.facing = Vector2.LEFT
+	# Too slow to react: this test is about the slider, not the evasion.
+	c.reaction = 99.0
 	m._assign_timer = 3.0
 	m.state.carrier_id = c.id
 	m.state.ball.place(Vector2(1.8, 0))

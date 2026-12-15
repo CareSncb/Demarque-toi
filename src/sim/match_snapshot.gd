@@ -55,6 +55,7 @@ static func restore(snap: Dictionary, config: SimConfig = null) -> MatchManager:
 	manager.actions = BallActions.new(state, manager.engine)
 	manager.ai = AIPlayerController.new(state, manager.engine, manager.actions)
 	manager.brains = [TeamBrain.new(0, state, manager.engine), TeamBrain.new(1, state, manager.engine)]
+	manager.attach_duels()
 	var fields: Dictionary = snap["state"]
 	for key: String in fields:
 		var value: Variant = fields[key]

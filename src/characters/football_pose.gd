@@ -173,9 +173,13 @@ func challenge(plan: Dictionary, elapsed: float, ball: Vector3) -> void:
 	var release := smoothstep(0.04, 0.32, elapsed)
 	var weight := load_up * (1.0 - release)
 	var extension := smoothstep(-0.115, 0.0, elapsed) * (1.0 - release)
+	# Lunge when the ball is beyond a standing leg's reach: the hips travel.
+	if elapsed <= 0.0 or not _plants.has("lunge"):
+		_plants["lunge"] = clampf((sk.to_local(ball).length() - 0.62) / 0.45, 0.0, 1.0)
+	var lunge: float = _plants["lunge"]
 	var pelvis := int(bones["pelvis"])
 	var hips := sk.get_bone_global_pose(pelvis)
-	hips.origin = Vector3(-side * 0.07, 0.78 - 0.09 * extension, 0.10 * extension)
+	hips.origin = Vector3(-side * 0.07, 0.78 - (0.09 + 0.13 * lunge) * extension, (0.10 + 0.30 * lunge) * extension)
 	_place(pelvis, hips, weight)
 	_turn("spine_01", Vector3.RIGHT, 0.32, weight)
 	_turn("spine_02", Vector3.UP, -side * 0.31, weight)
@@ -183,12 +187,15 @@ func challenge(plan: Dictionary, elapsed: float, ball: Vector3) -> void:
 	# Stop tracking at impact so a deflected ball never pulls the leg backwards.
 	if elapsed <= 0.0 or not _plants.has("poke"):
 		var local := sk.to_local(ball)
-		var reach := clampf(local.z - 0.07, 0.31, 0.84)
-		_plants["poke"] = Vector3(side * clampf(side * local.x, 0.04, 0.28), 0.09, reach)
+		var reach := clampf(local.z - 0.07, 0.31, 0.84 + 0.36 * lunge)
+		_plants["poke"] = Vector3(side * clampf(side * local.x, 0.04, 0.30), clampf(local.y - 0.02, 0.07, 0.16), reach)
 	var toe := Vector3(side * 0.15, 0.055, 0.12).lerp(_plants["poke"], extension)
 	toe.y += 0.09 * sin(extension * PI)
 	_leg("l" if side > 0 else "r", toe, -side * 0.46, weight, -0.12 * extension)
-	_brace("r" if side > 0 else "l", Vector3(-side * 0.22, 0.025, 0.21), weight, release * 0.52)
+	_brace("r" if side > 0 else "l", Vector3(-side * 0.22, 0.025, 0.21 + 0.18 * lunge), weight, release * 0.52)
+	# Arms balance the lunge: the poking side's arm swings back, the other forward.
+	_reach_arm("r" if side > 0 else "l", Vector3(-side * 0.50, 0.95, 0.30), weight * 0.7)
+	_reach_arm("l" if side > 0 else "r", Vector3(side * 0.55, 0.92, -0.12), weight * 0.7)
 
 
 ## The base clip supplies the turn and steps. Align the free boot to the
@@ -552,19 +559,158 @@ func signal_pass(weight: float, clock: float) -> void:
 	_reach_arm("l", Vector3(0.55 + 0.09 * sin(clock * 8.0), 1.91, 0.16), weight)
 
 
-func slide(plan: Dictionary, clock: float) -> void:
-	var t := clampf((clock - float(plan.start)) / float(plan.duration), 0.0, 1.0)
-	var drop := smoothstep(0.0, 0.22, t)
-	var fold := smoothstep(0.45, 0.8, t)
-	var rise := smoothstep(0.64, 1.0, t)
-	var weight := drop * (1.0 - rise)
+# Four phases timed on the simulation: push-off, glide with the lead boot on
+# the ball, braking (heel and trail hand on the turf), then knee and stand.
+func slide(plan: Dictionary, clock: float, ball: Vector3) -> void:
+	var age := clock - float(plan.start)
+	var duration := float(plan.duration)
+	var drive := float(plan.get("drive", 0.47))
+	var lead_left: bool = plan.get("foot", "right") == "left"
+	var s := 1.0 if lead_left else -1.0
+	var lead := "l" if lead_left else "r"
+	var trail := "r" if lead_left else "l"
+	var drop := smoothstep(0.0, 0.11, age)
+	var brake := smoothstep(drive - 0.14, drive + 0.04, age)
+	var gather := smoothstep(drive + 0.02, drive + 0.21, age)
+	var stand := smoothstep(drive + 0.19, duration, age)
+	var weight := drop * (1.0 - stand)
+	if weight <= 0.0:
+		_plants.erase("slide_toe")
+		return
 	var pelvis := int(bones["pelvis"])
 	var hips := sk.get_bone_global_pose(pelvis)
-	hips.origin = Vector3(0.04, 0.19 + fold * 0.25, -0.07)
-	hips.basis = Basis(Vector3.RIGHT, lerpf(-0.74, 0.62, fold)) * Basis(Vector3.BACK, -0.21) * sk.get_bone_global_rest(pelvis).basis
+	hips.origin = Vector3(s * 0.04 * (1.0 - gather), lerpf(0.21, 0.50, gather), lerpf(-0.07, 0.0, gather))
+	hips.basis = Basis(Vector3.RIGHT, lerpf(-0.70, 0.12, gather)) * Basis(Vector3.BACK, s * 0.30 * (1.0 - gather)) * sk.get_bone_global_rest(pelvis).basis
 	_place(pelvis, hips, weight)
-	_turn("Head", Vector3.RIGHT, 0.42 - fold * 0.6, weight)
-	_leg("r", Vector3(-0.11, 0.085, lerpf(0.91, 0.29, fold)), -0.16, weight, -0.45)
-	_leg("l", Vector3(0.26, 0.055, lerpf(0.38, -0.18, fold)), 0.48, weight)
-	_reach_arm("l", Vector3(0.40, 0.055, -0.39 + 0.45 * fold), weight)
-	_reach_arm("r", Vector3(-0.64, 0.71, 0.35), weight)
+	_turn("spine_01", Vector3.RIGHT, lerpf(0.30, 0.22, gather), weight)
+	_turn("Head", Vector3.RIGHT, 0.38 - gather * 0.5, weight)
+	# The lead boot follows the ball until the confirmed touch, then stays put.
+	var touch := maxf(0.07, float(plan.contact_at) - float(plan.start))
+	if age <= touch or not _plants.has("slide_toe"):
+		var local := sk.to_local(ball)
+		_plants["slide_toe"] = Vector3(clampf(local.x, -0.40, 0.40), clampf(local.y, 0.06, 0.22), clampf(local.z, 0.40, 1.08))
+	var extend := smoothstep(0.0, touch, age)
+	var toe := Vector3(s * 0.12, 0.10, 0.28).lerp(_plants["slide_toe"], extend)
+	toe = toe.lerp(Vector3(s * 0.16, 0.02, 0.26), gather)
+	_leg(lead, toe, -s * 0.16 * (1.0 - gather), weight, -0.45 * (1.0 - gather))
+	# Trail leg folded under, heel digging in to brake, then the knee goes down.
+	var heel := Vector3(-s * 0.26, 0.055, lerpf(0.38, 0.05, brake))
+	heel = heel.lerp(Vector3(-s * 0.19, 0.035, -0.40), gather)
+	_leg(trail, heel, s * 0.48 * (1.0 - gather), weight, lerpf(0.0, -0.55, brake) * (1.0 - gather) + 0.85 * gather)
+	var palm := Vector3(-s * 0.40, 0.055, lerpf(-0.39, -0.08, brake))
+	palm = palm.lerp(Vector3(-s * 0.30, 0.06, 0.12), gather)
+	_reach_arm(trail, palm, weight)
+	_reach_arm(lead, Vector3(s * 0.62, lerpf(0.71, 0.62, gather), 0.35), weight)
+
+
+## Shoulder to shoulder: weight goes into the opponent, the near arm stays
+## close to the body, the far arm opens for balance. `contact` is local
+## (x towards the left shoulder, y forward).
+func shoulder_duel(contact: Vector2, weight: float, clock: float) -> void:
+	if weight <= 0.01:
+		return
+	var side := 1.0 if contact.x >= 0.0 else -1.0
+	var across := clampf(absf(contact.x) * 1.4, 0.0, 1.0)
+	var jostle := sin(clock * 7.3) * 0.25
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin.x += side * 0.045 * across
+	hips.origin.y -= 0.035
+	_place(pelvis, hips, weight)
+	_turn("spine_01", Vector3.BACK, -side * (0.19 + 0.05 * jostle) * across, weight)
+	_turn("spine_02", Vector3.UP, side * 0.12 * across, weight)
+	_turn("Head", Vector3.BACK, side * 0.11 * across, weight)
+	var near := "l" if side > 0.0 else "r"
+	var far := "r" if side > 0.0 else "l"
+	_reach_arm(near, Vector3(side * 0.24, 0.86, 0.18), weight * 0.85)
+	_reach_arm(far, Vector3(-side * 0.64, 1.02 + 0.04 * jostle, 0.04), weight * 0.8)
+
+
+## Catching steps after a push: the trunk is thrown along the push and pulled
+## back over the feet, both arms open. Legs keep the running cycle.
+func stumble(push: Vector2, t: float, severity: float) -> void:
+	var weight := smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.55, 1.0, t)) * severity
+	if weight <= 0.0:
+		return
+	var jolt := sin(PI * clampf(t / 0.5, 0.0, 1.0))
+	var wobble := sin(TAU * t * 1.7) * (1.0 - t)
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin.y -= 0.065 * jolt
+	hips.origin.x += push.x * 0.07 * jolt
+	_place(pelvis, hips, weight)
+	_turn("spine_01", Vector3.BACK, -push.x * 0.36 * jolt + wobble * 0.07, weight)
+	_turn("spine_01", Vector3.RIGHT, push.y * 0.32 * jolt, weight)
+	_turn("Head", Vector3.RIGHT, -push.y * 0.22 * jolt, weight)
+	for side: String in ["l", "r"]:
+		var x := 1.0 if side == "l" else -1.0
+		var away := 0.16 if x * push.x < 0.0 else 0.0
+		_reach_arm(side, Vector3(x * (0.52 + 0.17 * jolt), 1.0 + (0.24 + away) * jolt, 0.12 - push.y * 0.16), weight)
+
+
+## Hop over a sliding opponent's legs: knees tucked, arms up, land on the run.
+func hurdle(t: float, side: float) -> void:
+	var weight := smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.78, 1.0, t))
+	if weight <= 0.0:
+		return
+	var hop := sin(PI * clampf((t - 0.05) / 0.72, 0.0, 1.0))
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	hips.origin.y = 0.86 + 0.27 * hop
+	_place(pelvis, hips, weight)
+	_turn("spine_01", Vector3.RIGHT, 0.18 * hop, weight)
+	_turn("spine_01", Vector3.BACK, side * 0.12 * hop, weight)
+	_leg("l", Vector3(0.12, 0.02 + 0.40 * hop, 0.04 + 0.26 * hop), 0.0, weight, 0.5 * hop)
+	_leg("r", Vector3(-0.12, 0.02 + 0.30 * hop, 0.04 - 0.22 * hop), 0.0, weight, 0.7 * hop)
+	_reach_arm("l", Vector3(0.50, 1.02 + 0.30 * hop, 0.16), weight)
+	_reach_arm("r", Vector3(-0.50, 1.02 + 0.30 * hop, 0.16), weight)
+
+
+## A soft fall and a natural recovery. Pushed forward: hands and knees, then a
+## lunge. Otherwise: sit down with a hand behind, then roll onto one knee.
+func fall(plan: Dictionary, clock: float) -> void:
+	var age := clock - float(plan.start)
+	var ground := float(plan.ground)
+	var duration := float(plan.duration)
+	var push: Vector2 = plan.push_local
+	var topple := smoothstep(0.0, 0.30, age)
+	var kneel := smoothstep(ground, ground + 0.30, age)
+	var stand := smoothstep(ground + 0.24, duration, age)
+	var weight := topple * (1.0 - stand)
+	if weight <= 0.0:
+		return
+	var side := 1.0 if push.x >= 0.0 else -1.0
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	var rest := sk.get_bone_global_rest(pelvis).basis
+	if push.y > 0.35:
+		hips.origin = Vector3(0.0, lerpf(0.50, 0.58, kneel), lerpf(-0.06, 0.0, kneel))
+		hips.basis = Basis(Vector3.RIGHT, 0.35 * (1.0 - kneel)) * rest
+		_place(pelvis, hips, weight)
+		_turn("spine_01", Vector3.RIGHT, lerpf(0.78, 0.18, kneel), weight)
+		_turn("Head", Vector3.RIGHT, lerpf(-0.58, -0.10, kneel), weight)
+		for limb: String in ["l", "r"]:
+			var x := 1.0 if limb == "l" else -1.0
+			var knee_down := Vector3(x * 0.15, 0.035, -0.44)
+			var toe := knee_down
+			if limb == "l":
+				toe = knee_down.lerp(Vector3(0.16, 0.02, 0.30), kneel)
+			_leg(limb, toe, 0.0, weight, 0.85 * (1.0 - kneel) if limb == "l" else 0.85)
+			var palm := Vector3(x * 0.24, 0.05, 0.42)
+			palm = palm.lerp(Vector3(x * 0.20, 0.52, 0.30) if limb == "l" else Vector3(x * 0.34, 0.06, 0.10), kneel)
+			_reach_arm(limb, palm, weight)
+	else:
+		hips.origin = Vector3(side * 0.06 * (1.0 - kneel), lerpf(0.21, 0.50, kneel), lerpf(-0.12, 0.0, kneel))
+		hips.basis = Basis(Vector3.RIGHT, -0.25 * (1.0 - kneel)) * Basis(Vector3.BACK, -side * 0.18 * (1.0 - kneel)) * rest
+		_place(pelvis, hips, weight)
+		_turn("spine_01", Vector3.RIGHT, lerpf(-0.12, 0.24, kneel), weight)
+		_turn("Head", Vector3.RIGHT, lerpf(0.10, -0.08, kneel), weight)
+		var down := "l" if side > 0.0 else "r"
+		for limb: String in ["l", "r"]:
+			var x := 1.0 if limb == "l" else -1.0
+			var seated := Vector3(x * 0.17, 0.06, 0.50)
+			var toe := seated.lerp(Vector3(x * 0.19, 0.035, -0.40) if limb == down else Vector3(x * 0.16, 0.02, 0.26), kneel)
+			_leg(limb, toe, 0.0, weight, 0.85 * kneel if limb == down else 0.0)
+			var palm := Vector3(x * 0.30, 0.05, -0.20) if limb == down else Vector3(x * 0.20, 0.42, 0.40)
+			palm = palm.lerp(Vector3(x * 0.30, 0.06, 0.08) if limb == down else Vector3(x * 0.20, 0.55, 0.30), kneel)
+			_reach_arm(limb, palm, weight)
