@@ -5,6 +5,17 @@
     "medium": {"body_faces": 3300, "msaa": 1, "sun_shadows": true, "outline": false},
     "high": {"body_faces": 3300, "msaa": 2, "glow": 0.22, "sun_shadows": true, "outline": true}
   },
+  "mobile_render": {
+    "scales": [1.0, 0.90, 0.80],
+    "window_seconds": 1.0,
+    "slow_frame_ms": 19.5,
+    "busy_gpu_ms": 14.0,
+    "slow_fraction": 0.22,
+    "recover_gpu_ms": 10.0,
+    "reduce_windows": 2,
+    "recover_windows": 6,
+    "settle_seconds": 1.5
+  },
   "summary_delay": 2.5,
   "summary_trophy_names": 2,
   "_note": "Réglages de l'affichage 3D du match (pas de règles de jeu ici).",

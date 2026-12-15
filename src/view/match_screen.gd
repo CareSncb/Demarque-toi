@@ -35,6 +35,8 @@ var forced_stick := Vector2.ZERO
 ## team needs would steer it (runs to the AI's place, passes to the best mate).
 var follow_team := false
 var _local_lead := Vector2.ZERO
+var _mobile_render: RefCounted
+var _native_scale := 1.0
 ## Player id the camera films up close (QA captures only), -1 = normal camera.
 var close_up_id := -1
 ## The coach: analysis of the child's play and the corrections it shows.
@@ -173,6 +175,10 @@ func _ready() -> void:
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
 	get_viewport().msaa_3d = int(GameData.quality()["msaa"]) as Viewport.MSAA
+	if ScreenOrientation.handheld() and DisplayServer.get_name() != "headless":
+		_mobile_render = preload("res://src/view/mobile_render.gd").new()
+		_native_scale = get_viewport().scaling_3d_scale
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var ground := PitchBuilder.build(manager.cfg)
 	add_child(ground)
 	add_child(_effects)
@@ -836,6 +842,10 @@ func finish_league() -> Array[String]:
 
 
 func _exit_tree() -> void:
+	if _mobile_render != null:
+		get_viewport().scaling_3d_scale = _native_scale
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
+		_mobile_render = null
 	if is_instance_valid(bubble) and bubble.waiting:
 		get_tree().paused = false
 	if _others_thread != null:
@@ -861,6 +871,11 @@ func _save_moments() -> void:
 func _process(delta: float) -> void:
 	if bubble.waiting:
 		return
+	if _mobile_render != null and not get_tree().paused:
+		var viewport := get_viewport()
+		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid())
+		if _mobile_render.sample(delta, gpu_ms):
+			viewport.scaling_3d_scale = _native_scale * _mobile_render.scale()
 	if replay != null:
 		_process_replay(delta)
 		return
@@ -929,6 +944,16 @@ static func rolled_basis(previous: Basis, start: Vector3, end: Vector3) -> Basis
 	return previous.rotated(Vector3.UP.cross(travel) / distance, angle).orthonormalized()
 
 
+func local_motion(child: SimPlayer, fraction: float) -> Vector2:
+	if child.stun > 0.0 or child.dives_until > manager.state.clock or manager._sliding(child):
+		return Vector2.ZERO
+	if child.has_gloves_on_ball or child.must_pass or manager.controller.move.is_zero_approx():
+		return Vector2.ZERO
+	var step := child.vel.limit_length(child.max_speed) * fraction
+	var predicted := manager.engine.clamp_to_pitch(child.pos + step, -manager.cfg.t("bounds_margin"))
+	return predicted - child.pos
+
+
 func render(delta: float) -> void:
 	var view := buffer.sample(view_time)
 	if view.is_empty():
@@ -950,7 +975,11 @@ func render(delta: float) -> void:
 		var id := child.id
 		var lead := Vector2.ZERO
 		if manager.controller.active and manager.state.in_play() and (int(view["carrier"]) == id) == (manager.state.carrier_id == id):
-			lead = (child.pos - positions[id]).limit_length(child.max_speed * animator.view_delay)
+			# The simulation advances at 30 Hz. Complete the fractional step
+			# visually, without writing predicted positions back into a replay.
+			var fraction := clampf(_accumulator, 0.0, manager.cfg.t("fixed_dt"))
+			var offset := local_motion(child, fraction)
+			lead = (child.pos + offset - positions[id]).limit_length(child.max_speed * (animator.view_delay + fraction))
 		_local_lead = _local_lead.move_toward(lead, delta * child.max_speed * 2.0)
 		positions[id] += _local_lead
 		if int(view["carrier"]) == id:

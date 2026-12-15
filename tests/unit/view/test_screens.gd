@@ -280,3 +280,32 @@ func test_blink_and_running_balance() -> void:
 	a.rig.blink(true)
 	assert_false(a.rig.blinking, "celebration takes priority")
 	screen.free()
+
+
+func test_local_runner_advances_between_simulation_steps() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 11)
+	screen.save.path = "user://runner18_test.json"
+	tree.root.add_child(screen)
+	var m := screen.manager
+	var p := m.human()
+	m.state.restart = {}
+	m.state.clock = 4.0
+	p.pos = Vector2.ZERO
+	p.vel = Vector2.RIGHT * 4.0
+	p.must_pass = false
+	m.controller.set_move(Vector2.RIGHT)
+	var original := MatchSnapshot.capture(m)
+	var dt := m.cfg.t("fixed_dt")
+	var half := screen.local_motion(p, dt * 0.5)
+	assert_near(half.x, 4.0 / 60.0, 0.0001, "smooth half step")
+	assert_eq(MatchSnapshot.capture(m), original, "presentation never changes simulation")
+	p.pos = Vector2.RIGHT * (m.cfg.half_length + m.cfg.t("bounds_margin"))
+	assert_true(screen.local_motion(p, dt).is_zero_approx(), "no extra time over line")
+	p.pos = Vector2.ZERO
+	p.slide_started = m.state.clock
+	assert_true(screen.local_motion(p, dt).is_zero_approx(), "do not extend a tackle")
+	p.slide_started = -100.0
+	m.controller.set_move(Vector2.ZERO)
+	assert_true(screen.local_motion(p, dt).is_zero_approx(), "no drift on release")
+	screen.free()

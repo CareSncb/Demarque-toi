@@ -158,3 +158,31 @@ func test_kit_digits_and_faces_are_shared() -> void:
 		var face := FacePainter.texture_for({}, kind)
 		assert_true(face == FacePainter.texture_for({}, kind), "reuse " + kind)
 		assert_true(face.get_image().get_used_rect().has_area(), "visible " + kind)
+
+
+func test_handheld_scale_needs_sustained_gpu_load() -> void:
+	var policy := preload("res://src/view/mobile_render.gd").new()
+	for frame in 160:
+		policy.sample(0.078, 2.4)
+	assert_eq(policy.scale(), 1.0, "slow presentation alone keeps native resolution")
+	for frame in 120:
+		policy.sample(0.03, 0.0)
+	assert_eq(policy.scale(), 1.0, "no GPU measurements")
+	for frame in 60:
+		policy.sample(0.025, 21.0)
+	policy.sample(1.0, 30.0)
+	for frame in 60:
+		policy.sample(0.025, 21.0)
+	assert_eq(policy.scale(), 1.0, "a pause interrupts the overload")
+	for frame in 30:
+		policy.sample(0.025, 21.0)
+	assert_eq(policy.scale(), 0.9, "first reduction")
+	for frame in 220:
+		policy.sample(0.025, 21.0)
+	assert_eq(policy.scale(), 0.8, "floor")
+	for frame in 290:
+		policy.sample(1.0 / 60.0, 7.0)
+	assert_eq(policy.scale(), 0.8, "no rapid oscillation")
+	for frame in 700:
+		policy.sample(1.0 / 60.0, 7.0)
+	assert_eq(policy.scale(), 1.0, "recover in steps")

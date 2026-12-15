@@ -35,6 +35,7 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 window/handheld/orientation.android=0
+window/vsync/vsync_mode.windows=0
 
 [gui]
 
