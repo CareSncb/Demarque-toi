@@ -11,6 +11,9 @@ var received_at := -100.0
 ## Since when the AI carrier keeps the ball standing still (-1: not holding).
 var holding_since := -1.0
 var run_kind := ""
+## Depth run chosen by the team brain: lane (y) held until `run_lane_until`.
+var run_lane := 0.0
+var run_lane_until := -100.0
 var run_start := -100.0
 var run_origin := Vector2.ZERO
 var run_pivot := -1

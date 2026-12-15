@@ -129,6 +129,12 @@ func _assign_attack(carrier: SimPlayer, mates: Array[SimPlayer]) -> void:
 				runner_id = m.id
 		if runner_id >= 0:
 			runner_until = state.clock + cfg.t("run_duration")
+			var runner := state.player(runner_id)
+			var chosen := engine.run_point(runner, carrier.pos)
+			if not chosen.is_empty():
+				runner.run_lane = chosen.point.y
+				runner.run_lane_until = runner_until
+				state.log_event("depth_run", team, runner.id, {"kind": chosen.kind})
 	for m in mates:
 		if m.id == carrier.id:
 			continue

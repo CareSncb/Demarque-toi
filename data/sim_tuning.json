@@ -484,6 +484,11 @@
   "press_switch_margin": 0.4,
   "run_margin": 0.12,
   "run_depth": 3.0,
+  "cross_run_shift": 4.0,
+  "fwd_min_depth": 3.0,
+  "fwd_ahead": 2.0,
+  "fwd_goal_gap": 4.0,
+  "fwd_line_slack": 1.5,
   "run_duration": 3.0,
   "counter_ahead": 3.0,
 

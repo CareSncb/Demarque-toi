@@ -39,7 +39,8 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 | 1–23 | Voir les bilans existants | Fait | `bilan*.md` |
 | 24 | Duels physiques, tacles glissés, réactions au contact | Fait | `bilan-duels24.md` |
 | 25 | Dribbles, gestes techniques, réactions des défenseurs | Fait | `bilan-dribbles25.md` |
-| 26 | IA collective | À faire | — |
+| 26 | IA collective — partie 1 (attaquant, appels, passes dans la course) | Fait | `bilan-collectif26.md` |
+| 26b | IA collective — partie 2 (une-deux, triangles, pressing, marquage, transitions, variété) | À faire | — |
 | 27 | Physique du ballon | À faire | — |
 | 28 | Gardiens | À faire | — |
 | 29 | Graphismes | À faire | — |
@@ -91,6 +92,21 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Tests : `tests/unit/sim/test_dribbles.gd`,
   `test_screens.test_dribble_touch_boot_meets_the_ball`,
   `test_replay.test_a_replay_starting_on_a_restart_is_played_out`.
+
+## Lot 26 — repères techniques
+
+- Ligne de l'attaquant : `TacticalEngine.forward_line(ball_from, team)` ;
+  `support_search` renvoie pour le FWD `home` sur cette ligne et un
+  `min_ahead` qui l'empêche de redescendre. Le conseil de l'enfant passe par
+  la même fonction (via `AIPlayerController.target_for`).
+- Appels : `run_point` compare `depth` et `cross` ; `TeamBrain` enregistre le
+  couloir choisi (`SimPlayer.run_lane`, `run_lane_until`) et l'événement
+  `depth_run` ; ensuite `run_point` renvoie `kind = "held"`.
+- `score_options` évalue la passe vers `actions.delivery(p, mate).aim`.
+- Mesure : `tools/measure_team.gd` (`--level`, `--seconds`), métriques de
+  l'enfant comptées à part (`child_fwd_*`). Le robot enfant ne tire pas.
+- Vidéo de la vue de dessus : `sim_debug_view.tscn -- --capture=<f.png>
+  --frames=<n> --every=<s>` puis assemblage MJPEG.
 
 ## Contenu attendu des lots suivants (cahier des charges)
 

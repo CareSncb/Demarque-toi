@@ -434,9 +434,9 @@ func score_options(p: SimPlayer) -> Array[Dictionary]:
 			continue
 		if not called and not p.traits.is_empty() and not p.must_pass and not p.sees(mate.pos, state.clock, cfg.tuning.team_play):
 			continue
-		var lead := mate.pos + mate.vel * 0.5
-		if breaking:
-			lead = engine.clamp_to_pitch(mate.lead_on_route(state, dist / engine.pass_speed_for(dist)), 0.5)
+		# Judge the pass that would really be played: into the receiver's run
+		# (same aim as BallActions.delivery), not where he stands.
+		var lead: Vector2 = actions.delivery(p, mate).aim if not guided else mate.pos
 		var safety := engine.lane_safety(p.pos, lead, team, engine.pass_speed_for(dist))
 		if guided:
 			var plan := engine.child_pass_plan(mate)

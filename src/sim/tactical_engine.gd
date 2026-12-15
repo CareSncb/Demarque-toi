@@ -252,6 +252,19 @@ func anchor(p: SimPlayer, phase: String) -> Vector2:
 ## is not an offensive solution. Returns {home, current}.
 func support_search(p: SimPlayer, from: Vector2, counter: bool, current: Vector2) -> Dictionary:
 	var home := anchor(p, "attack")
+	if p.role == "FWD" and not p.is_keeper:
+		# The forward holds the high line: in the opposing half, ahead of the
+		# ball, a little short of the goal line. Supports from there.
+		var sign_f := state.attack_sign(p.team)
+		var line := forward_line(from, p.team)
+		home.x = sign_f * maxf(home.x * sign_f, line)
+		home = clamp_to_pitch(home, 1.0)
+		var floor_ahead := line - cfg.t("fwd_line_slack") - from.x * sign_f
+		if counter:
+			floor_ahead = maxf(floor_ahead, cfg.t("counter_ahead") * 0.5)
+		if (current.x - from.x) * sign_f < floor_ahead:
+			current = home
+		return {"home": home, "current": current, "min_ahead": floor_ahead}
 	if counter and not p.is_keeper and p.role != "DEF":
 		var sign := state.attack_sign(p.team)
 		var ahead := cfg.t("counter_ahead")
@@ -261,6 +274,14 @@ func support_search(p: SimPlayer, from: Vector2, counter: bool, current: Vector2
 			current = home
 		return {"home": home, "current": current, "min_ahead": ahead * 0.5}
 	return {"home": home, "current": current, "min_ahead": -INF}
+
+
+## Attack-axis depth (x times attack sign) the forward holds when his team has
+## the ball: at least `fwd_min_depth` into the opposing half and `fwd_ahead`
+## ahead of the ball, at most `fwd_goal_gap` from the goal line.
+func forward_line(ball_from: Vector2, team: int) -> float:
+	var ahead := ball_from.x * state.attack_sign(team) + cfg.t("fwd_ahead")
+	return minf(maxf(cfg.t("fwd_min_depth"), ahead), cfg.half_length - cfg.t("fwd_goal_gap"))
 
 
 ## `point` kept inside the pitch with a margin.
@@ -342,6 +363,19 @@ func run_point(p: SimPlayer, ball_from: Vector2) -> Dictionary:
 	var depth := minf(deepest + cfg.t("run_depth"), cfg.half_length - 2.0)
 	if depth <= p.pos.x * sign + 1.0:
 		return {}
-	var point := clamp_to_pitch(Vector2(depth * sign, p.pos.y * 0.7), 1.0)
-	var parts := support_value(p, point, ball_from, point)
-	return {"point": point, "score": parts["score"]}
+	# Lane chosen by the brain for this run, held until the run ends.
+	if state.clock < p.run_lane_until:
+		var held := clamp_to_pitch(Vector2(depth * sign, p.run_lane), 1.0)
+		return {"point": held, "score": support_value(p, held, ball_from, held)["score"], "kind": "held"}
+	# Straight run down the channel, or a diagonal run across the defender.
+	var side := signf(p.pos.y) if absf(p.pos.y) > 0.5 else (1.0 if p.id % 2 == 0 else -1.0)
+	var lanes := {"depth": p.pos.y * 0.7, "cross": p.pos.y - side * cfg.t("cross_run_shift")}
+	if absf(p.pos.y) < cfg.t("cross_run_shift") * 0.5:
+		lanes["cross"] = -side * cfg.t("cross_run_shift")
+	var best := {}
+	for kind: String in lanes:
+		var point := clamp_to_pitch(Vector2(depth * sign, float(lanes[kind])), 1.0)
+		var score: float = support_value(p, point, ball_from, point)["score"]
+		if best.is_empty() or score > float(best.score):
+			best = {"point": point, "score": score, "kind": kind}
+	return best
