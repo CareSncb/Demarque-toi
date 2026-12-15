@@ -27,11 +27,16 @@ var _save_time := -100.0
 var _parry := false
 var _keeper := false
 var _stance := 0.0
+var _blink_period := 4.0
+var _rhythm := 0.0
+var _drive := 0.0
 
 
 ## Builds the look of `player` in `team`'s kit.
 func setup(id: int, player: PlayerData, team: TeamData, top_speed: float) -> void:
 	sim_id = id
+	_rhythm = fposmod(float(id) * 0.618034, 1.0)
+	_blink_period = GameData.view("blink_seconds") + _rhythm
 	_keeper = player != null and player.slot == "gk"
 	max_speed = top_speed
 	scale = Vector3.ONE * GameData.view("player_scale")
@@ -62,7 +67,11 @@ func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2, watch: 
 		_heading = _heading.rotated(turn * gain)
 		_lean = lerpf(_lean, clampf(turn * velocity.length() / max_speed, -0.22, 0.22), gain)
 		basis = Basis.looking_at(Vector3(_heading.x, 0.0, _heading.y), Vector3.UP).scaled(scale)
-	_speed = velocity.length()
+	var next_speed := velocity.length()
+	if _dt > 0.0:
+		var accel := clampf((next_speed - _speed) / _dt, -9.0, 9.0)
+		_drive = lerpf(_drive, accel, 1.0 - exp(-_dt * 8.0))
+	_speed = next_speed
 	var forward := Vector2(-basis.z.x, -basis.z.z).normalized()
 	_local = Vector2(forward.cross(velocity), forward.dot(velocity)).normalized()
 	var ratio := clampf(_speed / max_speed, 0.0, 1.0)
@@ -141,6 +150,8 @@ func gloves() -> Vector3:
 
 func animate(ball: Vector3, defending := false, holding := false, calling := false, impact := Vector2.ZERO) -> void:
 	rig.animation_tree.advance(_dt)
+	var cycle := fposmod(_time + _rhythm * _blink_period, _blink_period)
+	rig.blink(gesture.is_empty() and cycle > _blink_period - 0.105)
 	var target := ball
 	if not gesture.is_empty() and gesture.has("aim"):
 		target = gesture["aim"]
@@ -155,6 +166,8 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 			else:
 				pose.jockey(_stance, _local.x)
 		pose.stride(_local, _speed, _dt, _hz)
+		if not holding:
+			pose.balance(_local, _speed / max_speed, _drive, _time + _rhythm * 3.0, _stance, _signal_weight)
 		var age := _time - _brace_at
 		if age >= -0.115 and age < 0.075 and not holding:
 			var brace := smoothstep(-0.115, -0.01, age) * (1.0 - smoothstep(0.0, 0.075, age))
@@ -217,6 +230,8 @@ func clear_actions() -> void:
 	_heading = Vector2.ZERO
 	_signal_weight = 0.0
 	_stance = 0.0
+	_drive = 0.0
+	_speed = 0.0
 	_lean = 0.0
 	_time = -1.0
 	gesture = {}

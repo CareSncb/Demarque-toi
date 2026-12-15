@@ -116,6 +116,28 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 		_leg(side, toe, 0.0, amount, roll * amount)
 
 
+# The opposite shoulder travels with the leading foot. Leave the leg
+# chains alone so a planted boot stays fixed throughout the rotation.
+func balance(direction: Vector2, speed_ratio: float, drive: float, clock: float, stance: float, signal_weight: float) -> void:
+	var running := smoothstep(0.12, 0.88, speed_ratio)
+	var wave := cos(TAU * (_phase - 0.035))
+	var swing := wave * running * direction.y
+	var breath := sin(clock * 2.65) * 0.021 * (1.0 - running)
+	var tilt := (running * 0.105 + drive * 0.014) * direction.y + breath
+	_turn("spine_01", Vector3.RIGHT, tilt, 1.0)
+	_turn("spine_02", Vector3.UP, -swing * 0.14 - direction.x * running * 0.08, 1.0)
+	_turn("Head", Vector3.RIGHT, -tilt * 0.72, 1.0)
+	_turn("Head", Vector3.UP, swing * 0.095, 1.0)
+	var weight := running * 0.58 * (1.0 - stance) * (1.0 - signal_weight)
+	if weight < 0.01:
+		return
+	for side: String in ["l", "r"]:
+		var x := 1.0 if side == "l" else -1.0
+		var forward := -x * swing
+		var palm := Vector3(x * (0.3 - forward * 0.065), 1.01 + 0.19 * forward + 0.10 * forward * forward, 0.16 + 0.34 * forward)
+		_reach_arm(side, palm, weight)
+
+
 # Anchor once in pitch coordinates. Let the heel rise as the hips pass over it.
 func _brace(side: String, origin: Vector3, weight: float, roll: float) -> void:
 	if weight <= 0.0:

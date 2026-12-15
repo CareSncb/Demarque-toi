@@ -22,7 +22,7 @@ const SKIN_TONES: Array[Color] = [Color("#f1c8a4"), Color("#d9a078"), Color("#aa
 ## Width multiplier of the body for each build.
 const BUILD_WIDTH: Dictionary = {"slim": 0.94, "athletic": 1.0, "sturdy": 1.07}
 ## Kid-like manga proportions: a bigger head on the adult base body.
-const HEAD_SCALE: float = 1.32
+const HEAD_SCALE: float = 1.22
 ## Default clip for each PlayerCharacter state; idle and run use locomotion.
 const STATE_CLIPS: Dictionary = {
 	"turn": "turn", "control": "control", "pass": "pass", "shot": "shot", "header": "header",
@@ -43,6 +43,9 @@ var body_material: ShaderMaterial
 var face_decal: Decal
 var hair_instance: MeshInstance3D
 var expression: String = "neutral"
+var _blink_face: Texture2D
+var _open_face: Texture2D
+var blinking := false
 var current_clip: String = ""
 ## Seconds of fade between locomotion and actions.
 var fade_seconds: float = 0.12
@@ -59,7 +62,15 @@ var _head_bounds: AABB
 ## Build the character for `player` wearing `team`'s kit. Safe to call again
 ## to restyle the same rig.
 func apply_look(player: PlayerData, team: TeamData) -> void:
-	_look = player.look if player != null else {}
+	_look = player.look.duplicate() if player != null else {}
+	if player != null:
+		var variant := absi(player.id.hash() + player.number)
+		if not _look.has("eyes"):
+			_look.eyes = PlayerData.EYES[variant % PlayerData.EYES.size()]
+		if not _look.has("brows"):
+			_look.brows = PlayerData.BROWS[(variant >> 2) % PlayerData.BROWS.size()]
+		if not _look.has("eye_color"):
+			_look.eye_color = ["#634228", "#405054", "#4d382b", "#61603e"][(variant >> 4) % 4]
 	var wanted := String(_look.get("body", "male"))
 	if not BODY_SCENES.has(wanted):
 		wanted = "male"
@@ -72,6 +83,7 @@ func apply_look(player: PlayerData, team: TeamData) -> void:
 	_apply_kit(player, team)
 	_build_hair(player, team)
 	_build_accessories(player, team)
+	_blink_face = FacePainter.texture_for(_look, "blink")
 	set_expression(expression)
 
 func _build_body() -> void:
@@ -230,6 +242,7 @@ func _apply_kit(player: PlayerData, team: TeamData) -> void:
 	if keeper:
 		main = kit.get("keeper", main)
 		secondary = kit.get("keeper_secondary", secondary)
+	body_material.set_shader_parameter("digits", KitMesh.numbers())
 	body_material.set_shader_parameter("shirt_main", main)
 	body_material.set_shader_parameter("shirt_secondary", secondary)
 	body_material.set_shader_parameter("shorts_color", kit.get("shorts", Color("#1d2638")))
@@ -346,7 +359,17 @@ func set_locomotion(speed_ratio: float) -> void:
 func set_expression(value: String) -> void:
 	expression = value
 	if face_decal != null:
-		face_decal.texture_albedo = FacePainter.texture_for(_look, value)
+		blinking = false
+		_open_face = FacePainter.texture_for(_look, value)
+		face_decal.texture_albedo = _open_face
+
+
+func blink(closed: bool) -> void:
+	closed = closed and expression == "neutral"
+	if blinking == closed or face_decal == null:
+		return
+	blinking = closed
+	face_decal.texture_albedo = _blink_face if closed else _open_face
 
 func anchor_position(anchor: String) -> Vector3:
 	if skeleton == null:

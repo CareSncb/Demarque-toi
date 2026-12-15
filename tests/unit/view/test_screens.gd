@@ -246,3 +246,37 @@ func test_keeper_contact_only_on_confirmed_save() -> void:
 	k.update_actions(2.0)
 	assert_eq(k.save_contact(ball), ball, "no stale catch after seeking")
 	screen.free()
+
+
+func test_blink_and_running_balance() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 11)
+	screen.save.path = "user://run17_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[4]
+	var b := screen.avatars[3]
+	var open := a.rig.face_decal.texture_albedo
+	var painted := FacePainter.painted_count
+	var moment := a._blink_period * (1.0 - a._rhythm) - 0.04
+	for player in [a, b]:
+		player.clear_actions()
+		player.update_actions(moment)
+		player.animate(Vector3.FORWARD)
+	assert_true(a.rig.blinking and not b.rig.blinking, "independent eyelids")
+	assert_eq(FacePainter.painted_count, painted, "no painting during blink")
+	for frame in range(1, 61):
+		a.update_actions(moment + frame / 60.0)
+		var velocity := Vector2.RIGHT * (5.0 if frame < 31 else 1.0)
+		a.show_motion(Vector2(frame * 0.04, 0), Vector2.RIGHT, velocity)
+		a.animate(Vector3(4, 0, 0))
+		assert_true(a.rig.anchor_position("head").is_finite(), "head moves continuously")
+		assert_true(a.rig._bone_world("hand_l").is_finite(), "finite arm pose")
+		if frame == 7:
+			assert_true(a._drive > 0.0, "lean into acceleration")
+		if frame == 34:
+			assert_true(a._drive < 0.0, "counterbalance braking")
+	assert_true(a.rig.face_decal.texture_albedo == open, "face restored")
+	a.rig.set_expression("joy")
+	a.rig.blink(true)
+	assert_false(a.rig.blinking, "celebration takes priority")
+	screen.free()

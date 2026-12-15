@@ -87,25 +87,35 @@ static func _in_hairline(d: Vector3, front_limit: float) -> bool:
 	var frontness := smoothstep(-0.3, 0.65, d.z)
 	return d.y > lerpf(-0.5, front_limit, frontness)
 
-## Scalp cap: the ellipsoid, pushed out by `offset`, inside the hairline.
+# A continuous hairline around the temples. The first ring turns into
+# the head so a low camera cannot see through the edge of the cap.
 static func _cap(st: SurfaceTool, head: Head, offset: float, front_limit: float) -> void:
 	_inside = head.center
-	var rows := 14
-	var columns := 28
-	for row in range(rows):
-		for column in range(columns):
-			var p0 := -PI * 0.5 + PI * float(row) / rows
-			var p1 := -PI * 0.5 + PI * float(row + 1) / rows
-			var y0 := TAU * float(column) / columns
-			var y1 := TAU * float(column + 1) / columns
-			var mid := _direction((y0 + y1) * 0.5, (p0 + p1) * 0.5)
-			if not _in_hairline(mid, front_limit):
-				continue
-			var a := head.point(_direction(y0, p0), offset)
-			var b := head.point(_direction(y1, p0), offset)
-			var c := head.point(_direction(y1, p1), offset)
-			var d := head.point(_direction(y0, p1), offset)
-			_quad(st, a, b, c, d)
+	var previous := PackedVector3Array()
+	var columns := 26
+	for row in range(-1, 8):
+		var ring := PackedVector3Array()
+		for col in columns:
+			var yaw := TAU * float(col) / columns
+			var front := smoothstep(-0.4, 0.67, cos(yaw))
+			var line := lerpf(-0.57, front_limit - 0.09, front) + 0.025 * sin(yaw * 5.0)
+			# Leave the ears visible, with shorter sides on the close crop.
+			var temple := 1.0 - smoothstep(0.0, 0.54, absf(cos(yaw)))
+			line += 0.16 * temple
+			var pitch := lerpf(asin(line), PI * 0.5, maxf(0.0, row / 7.0))
+			var depth := -0.015 if row < 0 else offset * (0.88 + 0.12 * sin(yaw * 9.0 + pitch * 2.0))
+			var point := head.point(_direction(yaw, pitch), depth)
+			var taper := 1.0 - smoothstep(0.0, 5.0, float(row))
+			point.x = lerpf(point.x, head.center.x, temple * taper * 0.17)
+			ring.append(point)
+		if row >= 0:
+			for col in columns:
+				var next := (col + 1) % columns
+				_triangle(st, previous[col], previous[next], ring[next])
+				if row < 7:
+					_triangle(st, previous[col], ring[next], ring[col])
+		previous = ring
+
 
 ## One tapered lock from `root` along `direction`, `length` long, bending by
 ## `bend` (added in full at the tip). `side` sets the flat axis of the lock.
@@ -185,7 +195,7 @@ static func _fringe(st: SurfaceTool, head: Head, count: int, spread: float, leng
 
 static func _spiky(st: SurfaceTool, head: Head) -> void:
 	_cap(st, head, 0.012, 0.4)
-	var rings := [[0.15, 7, 0.12], [0.55, 6, 0.13], [0.95, 3, 0.12]]
+	var rings := [[0.15, 7, 0.028], [0.55, 6, 0.041], [0.95, 3, 0.048]]
 	for ring: Array in rings:
 		var pitch: float = ring[0]
 		var count: int = ring[1]
@@ -198,12 +208,12 @@ static func _spiky(st: SurfaceTool, head: Head) -> void:
 	# Big crown spikes and side spikes over the ears.
 	for yaw: float in [-0.35, 0.35, 0.0]:
 		var d := _direction(yaw, 1.0)
-		_head_lock(st, head, yaw, 1.0, (head.normal(d) + Vector3(0, 0.6, 0.35)).normalized(), 0.13, 0.045, Vector3(0, -0.01, 0.02))
+		_head_lock(st, head, yaw, 1.0, (head.normal(d) + Vector3(0, 0.6, 0.35)).normalized(), 0.052, 0.041, Vector3(0.012, -0.01, 0.012))
 	for sign: float in [-1.0, 1.0]:
 		var yaw := sign * 1.45
 		var d := _direction(yaw, 0.15)
-		_head_lock(st, head, yaw, 0.15, (head.normal(d) + Vector3(0, 0.2, -0.3)).normalized(), 0.08, 0.035, Vector3.ZERO)
-	_fringe(st, head, 4, 0.55, 0.085, 0.0)
+		_head_lock(st, head, yaw, 0.15, (head.normal(d) + Vector3(0, 0.2, -0.3)).normalized(), 0.028, 0.025, Vector3.ZERO)
+	_fringe(st, head, 5, 0.66, 0.044, 0.34)
 
 static func _swept(st: SurfaceTool, head: Head) -> void:
 	_cap(st, head, 0.012, 0.38)
@@ -213,11 +223,11 @@ static func _swept(st: SurfaceTool, head: Head) -> void:
 			var yaw := -1.1 + 2.2 * float(index) / 6.0
 			var d := _direction(yaw, pitch)
 			var direction := (Vector3(sin(yaw) * 0.3, 0.25, -1.0) + head.normal(d) * 0.4).normalized()
-			_head_lock(st, head, yaw, pitch, direction, 0.15, 0.04, Vector3(0, -0.05, -0.01) - head.normal(d) * 0.02)
+			_head_lock(st, head, yaw, pitch, direction, 0.097, 0.038, Vector3(0, -0.025, -0.01) - head.normal(d) * 0.02)
 	for index in range(5):
 		var yaw := -0.6 + 0.3 * index
 		var d := _direction(yaw, 0.65)
-		_head_lock(st, head, yaw, 0.65, Vector3(-0.75, -0.35, 0.55).normalized(), 0.1, 0.032, Vector3(-0.01, -0.02, 0) - head.normal(d) * 0.004)
+		_head_lock(st, head, yaw, 0.65, Vector3(-0.75, -0.35, 0.55).normalized(), 0.063, 0.032, Vector3(-0.01, -0.01, 0) - head.normal(d) * 0.004)
 
 static func _side_part(st: SurfaceTool, head: Head) -> void:
 	_cap(st, head, 0.014, 0.42)
@@ -226,11 +236,11 @@ static func _side_part(st: SurfaceTool, head: Head) -> void:
 		var pitch := 0.95
 		var d := _direction(yaw, pitch)
 		var outward := Vector3(sin(yaw), -0.6, cos(yaw) * 0.6).normalized()
-		_head_lock(st, head, yaw, pitch, outward, 0.11, 0.045, -head.normal(d) * 0.025, Vector3.ZERO, 0.35)
+		_head_lock(st, head, yaw, pitch, outward, 0.078, 0.038, -head.normal(d) * 0.025, Vector3.ZERO, 0.35)
 	for index in range(4):
 		var yaw := 0.15 + 0.22 * index
 		var d := _direction(yaw, 0.7)
-		_head_lock(st, head, yaw, 0.7, Vector3(0.65, -0.45, 0.6).normalized(), 0.085, 0.034, -head.normal(d) * 0.006)
+		_head_lock(st, head, yaw, 0.7, Vector3(0.65, -0.45, 0.6).normalized(), 0.051, 0.034, -head.normal(d) * 0.006)
 
 static func _curly(st: SurfaceTool, head: Head) -> void:
 	_cap(st, head, 0.012, 0.42)

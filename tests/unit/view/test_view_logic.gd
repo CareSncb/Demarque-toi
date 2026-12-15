@@ -141,3 +141,20 @@ func test_shoulder_motion_is_interpolated_and_fades() -> void:
 	state.clock += state.cfg.t("shoulder_recovery")
 	buffer.record(state)
 	assert_eq(buffer.sample(state.clock).impacts[0], Vector2.ZERO, "recovery")
+
+
+func test_kit_digits_and_faces_are_shared() -> void:
+	var atlas := KitMesh.numbers()
+	assert_true(atlas != null and atlas == KitMesh.numbers(), "one atlas for both teams")
+	var image := atlas.get_image()
+	for digit in 10:
+		var pixels := 0
+		for x in range(digit * 80, (digit + 1) * 80, 4):
+			for y in range(0, 128, 4):
+				if image.get_pixel(x, y).a > 0.5:
+					pixels += 1
+		assert_true(pixels > 45 and pixels < 440, "digit %d contains ink and space" % digit)
+	for kind: String in FacePainter.EXPRESSION_SHAPES:
+		var face := FacePainter.texture_for({}, kind)
+		assert_true(face == FacePainter.texture_for({}, kind), "reuse " + kind)
+		assert_true(face.get_image().get_used_rect().has_area(), "visible " + kind)

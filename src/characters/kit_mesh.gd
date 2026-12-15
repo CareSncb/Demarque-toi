@@ -27,6 +27,34 @@ const REFERENCE_HEAD_HEIGHT: float = 1.5998
 const REFERENCE_ARM_SPAN: float = 0.929
 
 static var _cache: Dictionary = {}
+static var _numbers: Texture2D
+
+
+# One shared atlas. All kit numbers reuse these ten original outlines.
+static func numbers() -> Texture2D:
+	if _numbers != null:
+		return _numbers
+	var paths := [
+		"M29 17H51Q64 17 64 31V96Q64 111 51 111H29Q16 111 16 96V31Q16 17 29 17Z",
+		"M21 34L43 17V111M23 111H63",
+		"M16 36V29Q16 17 30 17H50Q64 17 64 30V42Q64 50 55 58L16 94V111H65",
+		"M16 28Q16 17 31 17H49Q64 17 64 30V46Q64 63 47 63H30M47 63Q64 63 64 79V97Q64 111 49 111H30Q16 111 16 98",
+		"M53 111V17H44L13 75V81H68",
+		"M63 17H17V61H46Q64 61 64 76V97Q64 111 50 111H30Q16 111 16 99",
+		"M61 25Q60 17 48 17H32Q16 17 16 33V95Q16 111 31 111H49Q64 111 64 96V75Q64 60 49 60H33Q16 60 16 74",
+		"M13 17H65V26L30 111",
+		"M31 63Q16 63 16 47V32Q16 17 31 17H49Q64 17 64 32V47Q64 63 49 63H31Q16 63 16 79V96Q16 111 31 111H49Q64 111 64 96V79Q64 63 49 63",
+		"M18 101Q18 111 32 111H48Q64 111 64 94V33Q64 17 49 17H31Q16 17 16 32V52Q16 67 31 67H49Q64 67 64 52"]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="128">'
+	for i in paths.size():
+		svg += '<path transform="translate(%d 0)" d="%s" stroke="#ffffff" fill="none" stroke-width="16" stroke-linecap="square" stroke-linejoin="round"/>' % [80 * i, paths[i]]
+	var image := Image.new()
+	if image.load_svg_from_string(svg + "</svg>") != OK:
+		push_error("Cannot rasterise kit numbers")
+		return null
+	image.generate_mipmaps()
+	_numbers = ImageTexture.create_from_image(image)
+	return _numbers
 
 ## Region of a rest-pose vertex already normalised to the male body.
 static func region_for(rest: Vector3) -> int:
@@ -42,16 +70,15 @@ static func region_for(rest: Vector3) -> int:
 		return REGION_SHORTS
 	if y >= 1.58:
 		return REGION_HEAD
-	if y < 1.53 and ax < 0.36:
+	if ax < 0.36 and (y < 1.53 or ax > 0.108):
 		return REGION_SHIRT
 	return REGION_SKIN
 
 ## Passes of neighbour averaging applied to the normals: removes the small
 ## muscle detail of the base body, which cel shading would turn into stripes.
 const SMOOTHING_PASSES: int = 4
-## How much the head normals lean towards the head ellipsoid normal (anime faces
-## are lit as one smooth shape, without the sculpted nose and cheeks).
-const HEAD_ROUNDING: float = 0.95
+## Retain the sculpted brows, cheekbones and nose under directional light.
+const HEAD_ROUNDING: float = 0.29
 
 ## Copy of `mesh` (surface 0) with the kit data in ARRAY_COLOR and softened
 ## normals. Cached per source mesh, so every player of a body type shares one
@@ -164,6 +191,6 @@ static func soften_normals(vertices: PackedVector3Array, normals: PackedVector3A
 		if regions[index] == REGION_HEAD:
 			var local := (vertices[index] - head_center) / head_radii
 			var ellipsoid := Vector3(local.x / head_radii.x, local.y / head_radii.y, local.z / head_radii.z).normalized()
-			normal = normal.lerp(ellipsoid, HEAD_ROUNDING).normalized()
+			normal = normal.lerp(normals[index], 0.55).lerp(ellipsoid, HEAD_ROUNDING).normalized()
 		result[index] = normal
 	return result
