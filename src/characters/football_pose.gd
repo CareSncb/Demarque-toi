@@ -84,7 +84,7 @@ func gaze(world_target: Vector3, dt: float, lean: float) -> void:
 	_turn("Head", Vector3.UP, _look, 1.0)
 
 
-func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
+func stride(direction: Vector2, speed: float, dt: float, hz: float, plant_weight := 1.0) -> void:
 	_phase = fposmod(_phase + dt * hz, 1.0)
 	if speed < 0.15:
 		_plants.clear()
@@ -113,8 +113,11 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 		var roll := 0.0
 		if t < hold:
 			roll = 0.46 * smoothstep(0.5, 1.0, t / hold)
-			if not _plants.has(side):
-				_plants[side] = sk.to_global(toe + travel * (1.0 - 2.0 * t / hold))
+			var contact := toe + travel * (1.0 - 2.0 * t / hold)
+			if not _plants.has(side) or plant_weight <= 0.0:
+				_plants[side] = sk.to_global(contact)
+			elif plant_weight < 1.0:
+				_plants[side] = sk.to_global(contact).lerp(_plants[side], plant_weight)
 			toe = sk.to_local(_plants[side])
 		else:
 			var u := (t - hold) / (1.0 - hold)

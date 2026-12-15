@@ -30,6 +30,9 @@ var _stance := 0.0
 var _blink_period := 4.0
 var _rhythm := 0.0
 var _drive := 0.0
+var _stride_velocity := Vector2.ZERO
+var _stride_initialized := false
+var _plant_weight := 1.0
 
 
 ## Builds the look of `player` in `team`'s kit.
@@ -64,7 +67,11 @@ func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2, watch: 
 		var gain := 1.0 - exp(-_dt * GameData.view("turn_response"))
 		if striking:
 			gain = maxf(gain, smoothstep(-GameData.view("kick_prepare"), -0.02, _time - float(gesture["contact_at"])))
-		_heading = _heading.rotated(turn * gain)
+		var rotation_step := turn * gain
+		if not striking:
+			var limit := _dt * GameData.view("pivot_radians_per_second")
+			rotation_step = clampf(rotation_step, -limit, limit)
+		_heading = _heading.rotated(rotation_step)
 		_lean = lerpf(_lean, clampf(turn * velocity.length() / max_speed, -0.22, 0.22), gain)
 		basis = Basis.looking_at(Vector3(_heading.x, 0.0, _heading.y), Vector3.UP).scaled(scale)
 	var next_speed := velocity.length()
@@ -73,8 +80,21 @@ func show_motion(field_pos: Vector2, facing: Vector2, velocity: Vector2, watch: 
 		_drive = lerpf(_drive, accel, 1.0 - exp(-_dt * 8.0))
 	_speed = next_speed
 	var forward := Vector2(-basis.z.x, -basis.z.z).normalized()
-	_local = Vector2(forward.cross(velocity), forward.dot(velocity)).normalized()
-	var ratio := clampf(_speed / max_speed, 0.0, 1.0)
+	var desired := Vector2(forward.cross(velocity), forward.dot(velocity))
+	# Keep the simulation position immediate. Only the body needs time to
+	# collect its trailing foot, transfer weight and push off again.
+	if not _stride_initialized or not gesture.is_empty():
+		_stride_velocity = desired
+		_stride_initialized = true
+	else:
+		var step := max_speed * _dt / GameData.view("stride_transfer_seconds")
+		_stride_velocity = _stride_velocity.move_toward(desired, step)
+	# Release the old support when the pitch is moving against the
+	# animated step. Otherwise a reversal stretches the planted leg.
+	_plant_weight = 1.0 - smoothstep(0.08, 0.42, desired.distance_to(_stride_velocity) / max_speed)
+	_local = _stride_velocity.normalized()
+	var stride_speed := _stride_velocity.length()
+	var ratio := clampf(stride_speed / max_speed, 0.0, 1.0)
 	_hz = lerpf(0.82, GameData.view("gait_hz"), ratio)
 	rig.stride(_local * ratio, _hz * lerpf(1.33, 0.67, ratio))
 
@@ -165,9 +185,9 @@ func animate(ball: Vector3, defending := false, holding := false, calling := fal
 				pose.ready_stance(_stance)
 			else:
 				pose.jockey(_stance, _local.x)
-		pose.stride(_local, _speed, _dt, _hz)
+		pose.stride(_local, _stride_velocity.length(), _dt, _hz, _plant_weight)
 		if not holding:
-			pose.balance(_local, _speed / max_speed, _drive, _time + _rhythm * 3.0, _stance, _signal_weight)
+			pose.balance(_local, _stride_velocity.length() / max_speed, _drive, _time + _rhythm * 3.0, _stance, _signal_weight)
 		var age := _time - _brace_at
 		if age >= -0.115 and age < 0.075 and not holding:
 			var brace := smoothstep(-0.115, -0.01, age) * (1.0 - smoothstep(0.0, 0.075, age))
@@ -231,6 +251,8 @@ func clear_actions() -> void:
 	_signal_weight = 0.0
 	_stance = 0.0
 	_drive = 0.0
+	_stride_initialized = false
+	_stride_velocity = Vector2.ZERO
 	_speed = 0.0
 	_lean = 0.0
 	_time = -1.0

@@ -24,6 +24,8 @@
   "blend_seconds": 0.12,
   "min_action_speedup": 0.55,
   "turn_response": 13.0,
+  "pivot_radians_per_second": 10.5,
+  "stride_transfer_seconds": 0.16,
   "head_turn_limit": 0.83,
   "kick_prepare": 0.145,
   "kick_follow": 0.19,

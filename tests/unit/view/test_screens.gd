@@ -350,3 +350,39 @@ func test_sprint_support_and_opposite_arms() -> void:
 		assert_true(samples > fps / 3.0, "sustained ground contact")
 		assert_true(opposite > 1.5 * fps, "opposite arm leads")
 	screen.free()
+
+
+func test_abrupt_stride_transfer() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 7)
+	screen.save.path = "user://stride20_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[4]
+	for fps: int in [30, 60]:
+		a.clear_actions()
+		var pos := Vector2.ZERO
+		var previous := {}
+		for frame in range(4 * fps):
+			var heading := Vector2.RIGHT if frame < 2 * fps else Vector2.LEFT
+			var moving := frame >= fps and frame < 3 * fps
+			var velocity := heading * (5.2 if moving else 0.0)
+			pos += velocity / fps
+			a.update_actions(float(frame) / fps)
+			var before := a._heading
+			a.show_motion(pos, heading, velocity)
+			a.animate(Vector3(pos.x + heading.x * 6.0, 0.3, 0))
+			assert_eq(a.position, Vector3(pos.x, 0, pos.y), "no input delay")
+			if frame > 0:
+				assert_true(absf(before.angle_to(a._heading)) <= 10.51 / fps, "bounded pivot")
+			for bone: String in ["Head", "ball_l", "ball_r", "hand_l", "hand_r"]:
+				var point := a.rig._bone_world(bone)
+				if frame >= fps and frame % fps < fps / 2.0:
+					var bound := 12.0 if bone == "Head" else 19.0
+					assert_true(point.distance_to(previous[bone]) < bound / fps, "smooth " + bone)
+				previous[bone] = point
+			if frame % fps == fps - 1:
+				assert_true(a._heading.dot(heading) > 0.999, "turn completed")
+				assert_true(is_equal_approx(a._stride_velocity.length(), velocity.length()), "stride settled")
+	a.clear_actions()
+	assert_true(a._stride_velocity.is_zero_approx(), "no previous momentum after restart")
+	screen.free()
