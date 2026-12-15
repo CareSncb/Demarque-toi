@@ -57,10 +57,10 @@
   "boot_contact_offset": 0.032,
   "plant_window": 0.09,
   "gaze_response": 10.0,
-  "gait_hz": 2.0,
+  "gait_hz": 2.12,
   "blink_seconds": 3.45,
   "stance_fraction": 0.31,
-  "max_step_reach": 0.31,
+  "max_step_reach": 0.35,
 
   "camera_distance": 23.0,
   "camera_height": 16.8,

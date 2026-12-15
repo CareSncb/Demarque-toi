@@ -8,6 +8,7 @@ var originals := {}
 var _look := 0.0
 var _plants := {}
 var _phase := 0.0
+var support_fraction := 0.0
 
 
 func setup(skeleton: Skeleton3D) -> void:
@@ -88,30 +89,44 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 	if speed < 0.15:
 		_plants.clear()
 		return
-	var hold := GameData.view("stance_fraction")
-	var amount := smoothstep(0.15, 1.15, speed)
+	var run := smoothstep(0.9, 5.2, speed)
+	var amount := smoothstep(0.15, 0.8, speed)
+	var distance := speed / (hz * sk.global_basis.y.length())
+	var hold := lerpf(0.51, GameData.view("stance_fraction"), run)
+	# Shorten ground contact as stride length exceeds the leg's reach.
+	var lateral := absf(direction.x)
+	var limit := lerpf(GameData.view("max_step_reach"), 0.225, lateral)
+	support_fraction = minf(hold, 2.0 * limit / distance)
+	hold = support_fraction
+	var reach := distance * hold * 0.5
+	var travel := Vector3(-direction.x, 0, direction.y) * reach
+	# Two compressions per cycle, centred between touchdown and toe-off.
+	var pelvis := int(bones["pelvis"])
+	var hips := sk.get_bone_global_pose(pelvis)
+	var bounce := 0.5 - 0.5 * cos(2.0 * TAU * (_phase - hold * 0.5))
+	hips.origin.y = 0.875 - 0.060 * run - 0.065 * lateral + bounce * lerpf(0.025, 0.061, run)
+	_place(pelvis, hips, amount)
 	for side: String in ["l", "r"]:
 		var t := fposmod(_phase + (0.5 if side == "r" else 0.0), 1.0)
-		var offset := 0.13 if side == "l" else -0.13
-		var reach := minf(GameData.view("max_step_reach"), speed * hold / (2.0 * hz * sk.global_basis.y.length()))
-		var travel := Vector3(-direction.x, 0, direction.y) * reach
-		var toe := Vector3(offset, 0.017, 0.045)
+		var offset := (0.118 + lateral * 0.157) * (1.0 if side == "l" else -1.0)
+		var toe := Vector3(offset, 0.017, 0.075)
 		var roll := 0.0
 		if t < hold:
-			roll = 0.42 * smoothstep(0.65, 1.0, t / hold)
+			roll = 0.46 * smoothstep(0.5, 1.0, t / hold)
 			if not _plants.has(side):
 				_plants[side] = sk.to_global(toe + travel * (1.0 - 2.0 * t / hold))
 			toe = sk.to_local(_plants[side])
 		else:
 			var u := (t - hold) / (1.0 - hold)
-			var start: Vector3 = sk.to_local(_plants[side]) if _plants.has(side) else toe - travel
-			if u >= 0.22:
-				_plants.erase(side)
-			start = start.lerp(toe - travel, smoothstep(0.0, 0.22, u))
-			toe = start.lerp(toe + travel, smoothstep(0.0, 1.0, u))
+			_plants.erase(side)
+			# Match the ground velocity at both ends of the airborne arc.
+			var arc := smoothstep(0.0, 1.0, u)
+			var recovery := (arc - u) * (1.0 - hold) / hold
+			# Limit backswing and avoid crossing boots during defensive shuffles.
+			var clearance := lerpf(0.27, 0.08, lateral)
+			toe += travel * (2.0 * arc - 1.0 + clearance * tanh(2.0 * recovery / clearance))
 			# Heel rises first, then the knee drives forward and the sole flattens.
-			var run := minf(speed / 5.0, 1.0)
-			roll = 0.42 * (1.0 - smoothstep(0.16, 0.77, u)) + run * 0.43 * sin(PI * minf(u * 1.6, 1.0))
+			roll = 0.46 * (1.0 - smoothstep(0.16, 0.77, u)) + run * 0.43 * sin(PI * minf(u * 1.6, 1.0))
 			toe.y += sin(PI * u) * lerpf(0.09, 0.32, run) * (1.0 + 0.32 * cos(PI * u))
 		_leg(side, toe, 0.0, amount, roll * amount)
 
@@ -119,8 +134,8 @@ func stride(direction: Vector2, speed: float, dt: float, hz: float) -> void:
 # The opposite shoulder travels with the leading foot. Leave the leg
 # chains alone so a planted boot stays fixed throughout the rotation.
 func balance(direction: Vector2, speed_ratio: float, drive: float, clock: float, stance: float, signal_weight: float) -> void:
-	var running := smoothstep(0.12, 0.88, speed_ratio)
-	var wave := cos(TAU * (_phase - 0.035))
+	var running := smoothstep(0.04, 0.88, speed_ratio)
+	var wave := cos(TAU * (_phase + 0.25 - support_fraction * 0.5))
 	var swing := wave * running * direction.y
 	var breath := sin(clock * 2.65) * 0.021 * (1.0 - running)
 	var tilt := (running * 0.105 + drive * 0.014) * direction.y + breath
@@ -128,13 +143,13 @@ func balance(direction: Vector2, speed_ratio: float, drive: float, clock: float,
 	_turn("spine_02", Vector3.UP, -swing * 0.14 - direction.x * running * 0.08, 1.0)
 	_turn("Head", Vector3.RIGHT, -tilt * 0.72, 1.0)
 	_turn("Head", Vector3.UP, swing * 0.095, 1.0)
-	var weight := running * 0.58 * (1.0 - stance) * (1.0 - signal_weight)
+	var weight := smoothstep(0.035, 0.23, speed_ratio) * 0.91 * (1.0 - stance) * (1.0 - signal_weight)
 	if weight < 0.01:
 		return
 	for side: String in ["l", "r"]:
 		var x := 1.0 if side == "l" else -1.0
 		var forward := -x * swing
-		var palm := Vector3(x * (0.3 - forward * 0.065), 1.01 + 0.19 * forward + 0.10 * forward * forward, 0.16 + 0.34 * forward)
+		var palm := Vector3(x * (0.3 - forward * 0.065), 0.86 + 0.14 * running + 0.19 * forward + 0.10 * forward * forward, 0.09 + 0.08 * running + 0.34 * forward)
 		_reach_arm(side, palm, weight)
 
 

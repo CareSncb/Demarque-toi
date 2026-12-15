@@ -309,3 +309,44 @@ func test_local_runner_advances_between_simulation_steps() -> void:
 	m.controller.set_move(Vector2.ZERO)
 	assert_true(screen.local_motion(p, dt).is_zero_approx(), "no drift on release")
 	screen.free()
+
+
+func test_sprint_support_and_opposite_arms() -> void:
+	var screen: MatchScreen = load("res://src/view/match_screen.tscn").instantiate()
+	screen.configure("Léa", "FWD", 7)
+	screen.save.path = "user://stride19_test.json"
+	tree.root.add_child(screen)
+	var a := screen.avatars[4]
+	for fps: int in [30, 60]:
+		a.clear_actions()
+		var pos := Vector2.ZERO
+		var anchors := {}
+		var samples := 0
+		var opposite := 0
+		for i in range(2 * fps):
+			var clock := float(i) / fps
+			var heading := Vector2.RIGHT.rotated(PI * 0.5 * smoothstep(0.8, 1.45, clock))
+			var velocity := heading * (5.2 if clock < 0.75 else 4.0)
+			pos += velocity / fps
+			a.update_actions(clock)
+			a.show_motion(pos, heading, velocity)
+			a.animate(Vector3(pos.x + heading.x * 6.0, 0.3, pos.y + heading.y * 6.0))
+			var hands := a.rig._bone_world("hand_l") - a.rig._bone_world("hand_r")
+			var feet := a.rig._bone_world("ball_l") - a.rig._bone_world("ball_r")
+			var forward := Vector3(heading.x, 0, heading.y)
+			if hands.dot(forward) * feet.dot(forward) < 0:
+				opposite += 1
+			for side: String in ["l", "r"]:
+				var phase := fposmod(a.pose._phase + (0.5 if side == "r" else 0.0), 1.0)
+				if phase >= a.pose.support_fraction or clock < 0.2:
+					anchors.erase(side)
+					continue
+				var toe := a.rig._bone_world("ball_" + side)
+				if anchors.has(side):
+					assert_true(toe.distance_to(anchors[side]) < 0.02, "boot stays planted")
+					samples += 1
+				anchors.get_or_add(side, toe)
+				assert_true(toe.y > 0.0 and toe.y < 0.035, "support at grass level")
+		assert_true(samples > fps / 3.0, "sustained ground contact")
+		assert_true(opposite > 1.5 * fps, "opposite arm leads")
+	screen.free()
