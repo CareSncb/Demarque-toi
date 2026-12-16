@@ -69,6 +69,14 @@ static func _environment(root: Node3D) -> void:
 	env.glow_enabled = float(GameData.quality().get("glow", 0.0)) > 0.0
 	env.glow_intensity = float(GameData.quality().get("glow", 0.0))
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# The web renderer lights in another colour space: bring the colours
+		# back towards the mobile renderer's (measured side by side).
+		var fix: Dictionary = GameData.read("view_tuning.json")["compatibility_colour"]
+		env.adjustment_enabled = true
+		env.adjustment_brightness = float(fix["brightness"])
+		env.adjustment_contrast = float(fix["contrast"])
+		env.adjustment_saturation = float(fix["saturation"])
 	var world := WorldEnvironment.new()
 	world.environment = env
 	root.add_child(world)

@@ -210,6 +210,25 @@ copier `.godot/` puis l'outil de démonstration, importer, lancer.
 - Limiteur sur le bus principal (`master_ceiling_db`, -1 dB) ajouté par
   `AudioManager._ready`.
 
+## Version web (après le lot 33)
+
+- `.github/workflows/web.yml` : à chaque push sur `ameliorations-2026` ou
+  `main`, Godot (Linux) exporte le préréglage « Web » (sans threads, donc sans
+  en-têtes serveur spéciaux) et le publie sur GitHub Pages :
+  https://caresncb.github.io/Demarque-toi/ . Le site montre la dernière
+  branche poussée.
+- Le web utilise le rendu Compatibility (WebGL 2) : couleurs ramenées vers
+  le rendu mobile par `compatibility_colour` (`view_tuning.json`).
+- Sans threads, les autres matchs de la journée de championnat avancent à
+  chaque image (`OtherMatches`, `other_matches_steps`), mêmes résultats
+  qu'en thread (testé).
+- Sur un écran tactile, une carte demande de tourner le téléphone
+  (`src/ui/rotate_hint.gd`) ; dans un navigateur d'ordinateur, les menus
+  gardent leur forme (bandes sur les côtés). `--web=1` reproduit cette mise en
+  page sur PC.
+- Sur le web, Godot joue les sons en mode « samples » : les effets de bus
+  (limiteur) ne s'appliquent pas.
+
 ## Contenu attendu des lots suivants (cahier des charges)
 
 - **26 IA collective** : déplacements des dix joueurs, respect strict du poste,

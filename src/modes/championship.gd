@@ -219,20 +219,7 @@ func other_jobs(s: Dictionary) -> Array:
 ## each match has its own state). `cancel["stop"] = true` stops early (the
 ## results are then incomplete and must be thrown away).
 static func simulate_all(jobs: Array, cancel: Dictionary = {}) -> Array:
-	var results: Array = []
-	for job: Dictionary in jobs:
-		var m := MatchManager.new()
-		m.setup(int(job["seed"]), "", job["cfg"])
-		var dt := m.cfg.t("fixed_dt")
-		var steps := 0
-		while not m.state.finished:
-			m.step(dt)
-			steps += 1
-			if steps % 300 == 0 and bool(cancel.get("stop", false)):
-				return []
-		results.append({"home": job["home"], "away": job["away"], "score": [int(m.state.score[0]), int(m.state.score[1])],
-			"players": player_counts(m.state, {0: String(job["home"]), 1: String(job["away"])})})
-	return results
+	return OtherMatches.new(jobs).finish(cancel)
 
 
 ## Completed passes and balls won by every player of a match, read from the

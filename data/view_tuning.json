@@ -87,6 +87,8 @@
   "camera_target_z": 1.2,
   "replay_camera_back": 2.4,
   "replay_camera_fov": 42.0,
+  "other_matches_steps": 2,
+  "compatibility_colour": {"brightness": 0.97, "contrast": 0.92, "saturation": 0.72},
   "intro_seconds": 2.0,
   "intro_distance": 34.0,
   "intro_height": 24.0,

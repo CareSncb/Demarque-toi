@@ -147,3 +147,23 @@ func test_the_new_screens_work_with_the_pad() -> void:
 	_pad_press(screen, screen.buttons["hair"]["mohawk"])
 	assert_eq(screen.shown_look()["hair"], "mohawk", "a haircut chosen with the pad")
 	screen.free()
+
+
+func test_the_other_league_matches_end_the_same_frame_by_frame() -> void:
+	var cfg := Difficulty.load_default().sim_config(0)
+	var jobs := [{"seed": 11, "home": "a", "away": "b", "cfg": cfg}, {"seed": 12, "home": "c", "away": "d", "cfg": cfg}]
+	var at_once := Championship.simulate_all(jobs)
+	var stepped := OtherMatches.new(jobs)
+	for clock in range(0, 1300, 10):
+		stepped.advance_to(float(clock), 2)
+	var later := stepped.finish()
+	assert_eq(later.size(), 2, "both results")
+	for i in 2:
+		assert_eq(later[i]["score"], at_once[i]["score"], "same score frame by frame as in a thread")
+		assert_eq(later[i]["players"], at_once[i]["players"], "same player counts")
+
+
+func test_the_turn_card_only_asks_in_a_web_page() -> void:
+	ScreenOrientation.wanted = DisplayServer.SCREEN_LANDSCAPE
+	assert_false(ScreenOrientation.wrong_way(Vector2(390, 844)), "outside a web page nothing is asked")
+	ScreenOrientation.wanted = DisplayServer.SCREEN_PORTRAIT

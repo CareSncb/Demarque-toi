@@ -245,6 +245,10 @@
     "not_counted": "Match pas fini : il ne compte pas pour le championnat.",
     "back": "Retour"
   },
+  "web": {
+    "turn_portrait": "Tourne ton téléphone en hauteur",
+    "turn_landscape": "Tourne ton téléphone sur le côté pour jouer"
+  },
   "roles": {
     "GK": {"name": "Gardien", "short": "GB", "job": "Tu protèges le but. Place-toi entre le ballon et le but, et relance vers un copain libre."},
     "DEF": {"name": "Défenseur", "short": "DEF", "job": "Tu restes derrière tes copains. Tu empêches l'attaquant d'aller vers notre but."},

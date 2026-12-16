@@ -102,6 +102,10 @@ var championship := Championship.new()
 var opponent_id := ""
 var _away_short := ""
 var _others_thread: Thread
+## In a web page (no threads): the other matches, advanced every frame.
+var _others_steps: OtherMatches
+## Plays the other matches frame by frame instead of in a thread.
+var others_without_thread := OS.has_feature("web")
 var _others_cancel := {"stop": false}
 var _league_done: Dictionary = {}
 ## The trophies won during this screen (shown in the end panels).
@@ -881,6 +885,9 @@ func _show_summary(finished: bool) -> void:
 
 ## Simulates the other matches of the round in a thread while the child plays.
 func _start_other_matches(jobs: Array) -> void:
+	if others_without_thread:
+		_others_steps = OtherMatches.new(jobs)
+		return
 	_others_thread = Thread.new()
 	_others_thread.start(Championship.simulate_all.bind(jobs, _others_cancel))
 
@@ -892,6 +899,9 @@ func finish_league() -> Array[String]:
 		return _league_done["lines"]
 	var others: Array = _others_thread.wait_to_finish() if _others_thread != null else []
 	_others_thread = null
+	if _others_steps != null:
+		others = _others_steps.finish()
+		_others_steps = null
 	var me := manager.human()
 	var players := Championship.player_counts(manager.state, {0: championship.child_id(), 1: opponent_id}, me.id)
 	var c := statistics.counts
@@ -952,6 +962,9 @@ func _process(delta: float) -> void:
 		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid())
 		if _mobile_render.sample(delta, gpu_ms):
 			viewport.scaling_3d_scale = _native_scale * _mobile_render.scale()
+	if _others_steps != null and not get_tree().paused:
+		# A little ahead of the child's clock, a few steps at a time.
+		_others_steps.advance_to(manager.state.clock + 30.0, int(GameData.view("other_matches_steps")))
 	if replay != null:
 		_process_replay(delta)
 		return

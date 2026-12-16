@@ -37,6 +37,7 @@ func _ready() -> void:
 	var pad := preload("res://src/view/pad_navigation.gd").new()
 	add_child(pad)
 	pad.screen = func() -> Node: return _screen
+	add_child(preload("res://src/ui/rotate_hint.gd").new())
 	var profile := SaveSystem.new().load_profile()
 	_child_name = String(profile.get("first_name", ""))
 	_child_role = String(profile.get("role", "LEFT"))

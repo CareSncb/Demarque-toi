@@ -70,6 +70,12 @@ func _ready() -> void:
 	var limiter := AudioEffectHardLimiter.new()
 	limiter.ceiling_db = float(tuning.get("master_ceiling_db", -1.0))
 	AudioServer.add_bus_effect(0, limiter, 0)
+	_find_voice()
+
+
+## The system's French voice. A browser lists its voices a moment after the
+## page opens: looked for again before speaking while none was found.
+func _find_voice() -> void:
 	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		var voices := DisplayServer.tts_get_voices_for_language(String(tuning["voice_language"]))
 		if not voices.is_empty():
@@ -260,6 +266,8 @@ func _speak_coach(text: String) -> void:
 
 
 func _speak_with_system(text: String) -> void:
+	if _voice_id.is_empty():
+		_find_voice()
 	if _voice_id.is_empty():
 		return
 	DisplayServer.tts_speak(text, _voice_id, int(tuning["voice_volume"]), float(tuning["voice_pitch"]),
