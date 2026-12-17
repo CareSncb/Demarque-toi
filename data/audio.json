@@ -18,17 +18,41 @@
     "recovery": ["touch"],
     "block": ["tackle"],
     "tackle_won": ["tackle"],
-    "save": ["save"],
+    "foul": ["whistle_short"],
+    "fall": ["ooh"],
+    "evade": ["touch"],
+    "save": ["save", "applause"],
     "goal": ["whistle_short", "cheer"],
     "shot_missed": ["ooh"],
+    "woodwork": ["post", "ooh"],
     "half_time": ["whistle_double"],
     "full_time": ["whistle_long"]
   },
   "restart_whistle": ["kickoff"],
-  "event_db": {"cheer": 0.0, "ooh": -6.0, "touch": -6.0, "step": -14.0},
+  "event_db": {"cheer": 0.0, "applause": -9.0, "ooh": -6.0, "touch": -6.0, "step": -14.0},
 
   "coach": {"prompt": "hint", "praise": "praise", "card": "card"},
   "speak_kinds": ["prompt", "explain", "praise"],
+
+  "calls": {
+    "ici": "Ici !",
+    "seul": "Je suis seul !",
+    "devant": "Devant !",
+    "tire": "Tire !",
+    "derriere": "Attention, derrière !",
+    "bravo": "Bien joué !",
+    "allez": "Allez, on y va !",
+    "ouais": "Ouais ! But !",
+    "pas_grave": "C'est pas grave, on continue !"
+  },
+  "call_db": -5.0,
+  "call_gap": 2.5,
+  "call_cooldown": {"bravo": 12.0, "tire": 8.0, "derriere": 6.0},
+  "call_pitches": [0.96, 1.0, 1.05, 1.1],
+  "ambience_swing_db": [-4.0, 5.0],
+  "ambience_follow": 1.5,
+  "bounce_db": -10.0,
+  "master_ceiling_db": -1.0,
 
   "step_speed": 2.0,
   "step_interval": 0.33

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Makes every sound of the game from scratch (nothing recorded or copied):
 ## ball touches, whistles, the pitch ambience, cheers, steps, the coach's
-## chimes, rewards and the menu music. Writes 16-bit mono WAV files to
+## chimes, rewards, the menu music, ball bounces and applause. Writes 16-bit mono WAV files to
 ## assets/audio/. Deterministic (fixed seed): running it again gives the same files.
 ##   godot --headless --path . -s res://tools/make_sounds.gd
 
@@ -33,7 +33,32 @@ func _init() -> void:
 	_save("reward", _notes([[523.25, 0.1], [659.25, 0.1], [783.99, 0.1], [1046.5, 0.1], [783.99, 0.1], [1046.5, 0.45]], 0.35, "bell"))
 	_save("click", _notes([[880.0, 0.035]], 0.25, "sine"))
 	_save("menu_music", _music())
+	# Last, so the random draws of the sounds above stay the same.
+	_save("post", _mix([_kick(0.1, 200.0, 90.0, 0.7, 0.4), _clang(1.0)]))
+	# Lot 31 (after "post" for the same reason).
+	_save("bounce", _kick(0.09, 120.0, 65.0, 0.32, 0.08))
+	_save("applause", _applause(2.2))
 	quit()
+
+
+## Many hands clapping: short bright noise bursts at random times, swelling
+## then fading.
+func _applause(length: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(length * RATE))
+	var claps := int(length * 70.0)
+	for _i in claps:
+		var at := int(_rng.randf() * (length - 0.05) * RATE)
+		var bright := 1200.0 + _rng.randf() * 2400.0
+		var loud := 0.12 + _rng.randf() * 0.1
+		var clap := _noise_burst(0.025 + _rng.randf() * 0.02, loud, bright)
+		for j in clap.size():
+			if at + j < out.size():
+				out[at + j] += clap[j]
+	for i in out.size():
+		var t := float(i) / out.size()
+		out[i] = clampf(out[i] * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.55, 1.0, t)), -1.0, 1.0)
+	return out
 
 
 func _save(name: String, samples: PackedFloat32Array) -> void:
@@ -52,6 +77,21 @@ func _save(name: String, samples: PackedFloat32Array) -> void:
 	wav.data = data
 	var path := ProjectSettings.globalize_path(OUT + name + ".wav")
 	print(name, " ", snappedf(samples.size() / float(RATE), 0.01), " s -> ", error_string(wav.save_to_wav(path)))
+
+
+## The ball on the goal frame: a metal ring (inharmonic partials, fast decay).
+func _clang(length: float) -> PackedFloat32Array:
+	var n := int(length * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var partials := [[523.0, 0.5, 5.0], [1312.0, 0.35, 7.0], [2141.0, 0.22, 10.0], [3027.0, 0.12, 14.0]]
+	for i in n:
+		var t := float(i) / RATE
+		var s := 0.0
+		for part: Array in partials:
+			s += sin(TAU * float(part[0]) * t) * float(part[1]) * exp(-t * float(part[2]))
+		out[i] = s * minf(1.0, t / 0.002) * 0.8
+	return out
 
 
 ## A ball touch: a falling low tone (the thump) and a short click.

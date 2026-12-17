@@ -25,6 +25,10 @@ var t_end := 0.0
 var _inputs: Array = []
 var _step := 0
 var _guide_timer := 0.0
+## The ball has been in play during this replay (a restart at the start does not end it).
+var _played := false
+## Seconds the child had the ball while playing it again.
+var _with_ball := 0.0
 
 
 ## `clip` from ReplayRecorder.clip_for(record).
@@ -38,7 +42,7 @@ func _init(clip: Dictionary, replay_mode: String, error_record: Dictionary,
 	t_from = float(clip["t_from"])
 	var dt := manager.cfg.t("fixed_dt")
 	t_end = float(clip["t_to"])
-	if mode == "watch":
+	if mode == "watch" or mode == "goal":
 		t_end = minf(t_end, t_from + _inputs.size() * dt)
 	coach = EducationalFeedback.new(manager, cfg)
 	coach.cards_enabled = false
@@ -51,6 +55,8 @@ func _init(clip: Dictionary, replay_mode: String, error_record: Dictionary,
 
 ## Speed at which this mode is shown (1 = real time).
 func speed() -> float:
+	if mode == "goal":
+		return cfg.t("replay_goal_speed")
 	return cfg.t("replay_play_speed") if mode == "play" else cfg.t("replay_watch_speed")
 
 
@@ -58,13 +64,18 @@ func speed() -> float:
 func step(dt: float) -> void:
 	if finished():
 		return
-	if mode == "watch" and _step < _inputs.size():
+	if (mode == "watch" or mode == "goal") and _step < _inputs.size():
 		manager.controller.restore(_inputs[_step])
 	_step += 1
 	manager.step(dt)
+	if manager.state.in_play():
+		_played = true
 	if mode == "play":
 		coach.step(dt)
-	else:
+		var child := manager.human()
+		if child != null and manager.state.carrier_id == child.id:
+			_with_ball += dt
+	elif mode == "watch" or mode == "solution":
 		_guide_timer -= dt
 		if _guide_timer <= 0.0:
 			_guide_timer = cfg.t("analysis_interval")
@@ -76,8 +87,10 @@ func finished() -> bool:
 	var state := manager.state
 	if state.clock >= t_end - 0.0001 or state.finished:
 		return true
-	# Playing it again: a goal or the ball leaving the pitch ends the situation.
-	return mode == "play" and not state.in_play() and state.clock > t_from + 1.0
+	# Playing it again: a goal or the ball leaving the pitch ends the situation,
+	# once the moment of the error is reached (a restart before it is played out).
+	var moment := maxf(t_from + 1.0, float(record.get("t", t_from)))
+	return mode == "play" and _played and not state.in_play() and state.clock > moment
 
 
 ## For "play": {success, good_ratio, judged, same_error}.
@@ -90,7 +103,11 @@ func result() -> Dictionary:
 		if String(r["kind"]) in ["position", "decision"] and int(r["level"]) >= 1:
 			if String(r["code"]) == String(record["code"]) or int(r["level"]) >= 2:
 				same = true
-	var success := not same and ratio >= cfg.t("replay_success_quality")
+	# A child who got the ball is barely judged on placement: no error is enough.
+	var had_ball := judged < cfg.t("replay_min_judged") and _with_ball >= cfg.t("replay_min_with_ball")
+	var success := not same and judged > 0.0 and (ratio >= cfg.t("replay_success_quality") or had_ball)
+	if judged <= 0.0:
+		success = not same and had_ball
 	return {"success": success, "good_ratio": ratio, "judged": judged, "same_error": same}
 
 

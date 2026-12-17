@@ -7,6 +7,7 @@
   jamais de suppression de branche sans accord.
 - Menus en portrait, match en paysage.
 - Architecture et plan : `docs/architecture.md`. Bilan de chaque étape : `docs/etapeN-*.md`.
+- Chantier `ameliorations-2026` : reprise et état des lots dans `docs/suivi-ameliorations.md`, bilans dans `production/qa/evidence/ameliorations/`.
 - La simulation (`src/sim/`), l'analyse (`src/analysis/`) et les stats (`src/stats/`) ne dépendent d'aucun affichage. Tous les nombres de jeu sont dans `data/`.
 - Godot : `C:/Users/perce/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe`.
   Mettre `APPDATA` sur `.godot/appdata` (Godot ne peut pas écrire dans le vrai %APPDATA%).

@@ -4,6 +4,8 @@ extends Node2D
 ## Tab autopilot on/off, T show each player's target, P pause, R restart.
 ## Capture mode (used for QA evidence):
 ##   -- --capture=<file.png> --seconds=<sim seconds> --seed=<n>
+##   Sequence: add --frames=<n> --every=<sim seconds>; files <file>_NNNN.jpg.
+##   Opponent style: --away_style=equilibre|pressing|possession|bloc.
 
 const HOME := Color("#2f7de1")
 const AWAY := Color("#e2453c")
@@ -23,7 +25,10 @@ var _seed := 11
 func _ready() -> void:
 	var args := _user_args()
 	_seed = int(args.get("seed", "11"))
-	manager.setup(_seed, "LEFT")
+	var config := SimConfig.load_default()
+	if args.has("away_style"):
+		config.tuning["team_style_away"] = String(args["away_style"])
+	manager.setup(_seed, "LEFT", config)
 	if args.has("capture"):
 		_capture_path = String(args["capture"])
 		manager.run_seconds(float(args.get("seconds", "20")))
@@ -40,13 +45,24 @@ func _user_args() -> Dictionary:
 
 
 func _capture() -> void:
-	queue_redraw()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var image := get_viewport().get_texture().get_image()
-	var error := image.save_png(_capture_path)
-	print("capture ", _capture_path, " -> ", error_string(error))
+	var args := _user_args()
+	var frames := int(args.get("frames", "1"))
+	var every := float(args.get("every", "0.1"))
+	for i in frames:
+		if i > 0:
+			manager.run_seconds(every)
+		queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var image := get_viewport().get_texture().get_image()
+		if frames == 1:
+			var error := image.save_png(_capture_path)
+			print("capture ", _capture_path, " -> ", error_string(error))
+		else:
+			image.save_jpg("%s_%04d.jpg" % [_capture_path.get_basename(), i], 0.9)
+	if frames > 1:
+		print("capture ", frames, " frames")
 	get_tree().quit()
 
 

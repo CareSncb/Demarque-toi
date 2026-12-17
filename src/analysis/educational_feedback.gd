@@ -126,7 +126,7 @@ func step(dt: float) -> void:
 				"level": int(_current["record"]["level"]), "mark_id": a["mark_id"]})
 
 
-## A situation played again from a card: esult from ReplaySession.result().
+## A situation played again from a card: result from ReplaySession.result().
 func note_replay(record: Dictionary, result: Dictionary) -> void:
 	stats["replays"] = int(stats["replays"]) + 1
 	var fixed: bool = result["success"]
@@ -228,6 +228,9 @@ func _read_events() -> void:
 		_events_seen += 1
 		if p == null:
 			continue
+		if manager.controller.active and e.type == "combination" and p.id in e.participants and state.clock - _last_praise_at >= cfg.t("praise_cooldown"):
+			_last_praise_at = state.clock
+			message.emit(_text("combinations." + String(e.kind)), 0, "praise")
 		if manager.controller.active:
 			for verdict in decisions.on_event(e, p):
 				_on_verdict(verdict)

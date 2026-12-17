@@ -9,6 +9,10 @@ const SIZE := 1024
 
 
 func _init() -> void:
+	if "--mask-only" in OS.get_cmdline_user_args():
+		_make_monochrome()
+		quit()
+		return
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	var grass_a := Color("#3f9b4a")
 	var grass_b := Color("#378a41")
@@ -42,7 +46,27 @@ func _init() -> void:
 			img.set_pixel(x, y, c)
 	var path := ProjectSettings.globalize_path("res://assets/icon-1024.png")
 	print("icon -> ", error_string(img.save_png(path)))
+	_make_monochrome()
 	quit()
+
+
+## Android themed launcher mask, centred in the adaptive icon safe area.
+static func _make_monochrome() -> void:
+	var mask := Image.create(432, 432, false, Image.FORMAT_RGBA8)
+	var child := Vector2(157, 261)
+	var spot := Vector2(280, 164)
+	var direction := child.direction_to(spot)
+	var side := direction.orthogonal()
+	var tip := spot - direction * 52.0
+	for y in 432:
+		for x in 432:
+			var p := Vector2(x, y)
+			var a := _disc(p.distance_to(child), 37.0)
+			a = maxf(a, _band(absf(p.distance_to(spot) - 33.0), 8.0))
+			a = maxf(a, _band(_segment_distance(p, child + direction * 55.0, tip - direction * 18.0), 8.0))
+			a = maxf(a, _inside_triangle(p, tip, tip - direction * 26.0 + side * 23.0, tip - direction * 26.0 - side * 23.0))
+			mask.set_pixel(x, y, Color(1, 1, 1, a))
+	mask.save_png("res://assets/odin-mask.png")
 
 
 ## Coverage of a line of half-width `half` at distance d (smooth edge).

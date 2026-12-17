@@ -20,12 +20,15 @@ func _init(save_system: SaveSystem = null, levels: Difficulty = null) -> void:
 
 ## Current level index.
 func level_index() -> int:
-	return difficulty.clamp_index(int(profile.get("level", 0)))
+	return difficulty.clamp_index(int(profile.get("fixed_level", profile.get("level", 0))))
 
 
 ## Records the stars of one exercise and adapts the level.
 ## Returns {from, to} (equal when the level did not change).
 func record(stars: int) -> Dictionary:
+	if profile.has("fixed_level"):
+		profile["exercises"] = int(profile.get("exercises", 0)) + 1
+		return {"from": level_index(), "to": level_index()}
 	var recent: Array = profile.get("recent", [])
 	recent.append(stars)
 	var before := level_index()
@@ -64,10 +67,15 @@ func finish_challenges(total: int) -> void:
 	profile["challenge_best"] = maxi(total, int(profile.get("challenge_best", 0)))
 
 
+## Keeps the day's challenge result (see DailyChallenge). Returns its status.
+func finish_daily(date: String, total: int) -> Dictionary:
+	return DailyChallenge.finish(profile, date, total, int(PlayerLook.rewards()["daily_stars_to_count"]))
+
+
 ## Writes the profile (keeps the other fields, such as the first name).
 func save_now() -> void:
 	var current := save.load_profile()
-	for key: String in ["level", "recent", "exercises", "lessons", "challenge_best"]:
+	for key: String in ["level", "recent", "exercises", "lessons", "challenge_best", "daily"]:
 		if profile.has(key):
 			current[key] = profile[key]
 	save.save_profile(current)

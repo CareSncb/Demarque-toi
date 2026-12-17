@@ -12,13 +12,21 @@ uniform float band_softness = 0.03;
 uniform float rim_strength = 0.25;
 
 varying vec3 local_normal;
+varying vec3 root;
 
 void vertex() {
 	local_normal = NORMAL;
+	root = VERTEX;
 }
 
 void fragment() {
-	ALBEDO = hair_color.rgb;
+	ALBEDO = hair_color.rgb * (0.67 + 0.33 * smoothstep(-0.3, 0.8, local_normal.y));
+	// Tapered bands of strands fade out before they become subpixel.
+	float close_view = 1.0 - smoothstep(1.7, 4.0, -VERTEX.z);
+	if (close_view > 0.0) {
+		float strand = dot(root, vec3(421.0, 75.0, 357.0)) + 6.0*sin(root.y * 28.0);
+		ALBEDO *= 1.0 + close_view*(0.066*sin(strand) + 0.034*sin(strand*2.7));
+	}
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 		float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
@@ -33,7 +41,7 @@ void fragment() {
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	float lit = smoothstep(light_band - band_softness, light_band + band_softness, ndl);
+	float lit = clamp(0.19 + ndl * 0.81, 0.0, 1.0);
 	float shadow = smoothstep(0.4, 0.6, ATTENUATION);
 	DIFFUSE_LIGHT += LIGHT_COLOR * lit * shadow / PI;
 }

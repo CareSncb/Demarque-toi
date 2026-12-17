@@ -228,3 +228,20 @@ func test_a_pass_challenge_prefers_the_free_teammate() -> void:
 	other.decide(worst_mate)
 	assert_true(good.is_empty(), "nothing decided before the touch")
 	assert_true(good_quality > float(other.decision["quality"]), "passing to the best placed teammate is the better decision")
+
+
+func test_training_uses_the_team_play_book() -> void:
+	var seen := {}
+	for entry: Dictionary in generator.data.situations:
+		if not entry.has("combination"):
+			continue
+		var m := _restore(generator.generate(entry.id, 21, "LEFT", 2))
+		var play := String(entry.combination)
+		var plays: Dictionary = m.cfg.tuning.team_play.plays
+		assert_true(plays.has(play), "training uses a known pattern")
+		seen[play] = true
+		if play in ["double_run", "overlap"]:
+			assert_eq(m.human().run_kind, play, "the child makes the run")
+		if play == "trap":
+			assert_true(absf(m.state.ball.pos.y) >= m.cfg.half_width - float(plays.trap.edge), "the ball starts by the line")
+	assert_eq(seen.size(), 7, "the seven patterns appear in training")

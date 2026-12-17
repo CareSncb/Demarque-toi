@@ -40,6 +40,40 @@ carte « Regarde bien » permet de revoir, voir la solution ou rejouer. Voir
 [docs/etape3-analyse.md](docs/etape3-analyse.md), [docs/etape2-match-3d.md](docs/etape2-match-3d.md),
 [docs/etape1-simulation.md](docs/etape1-simulation.md) et le plan dans
 [docs/architecture.md](docs/architecture.md).
+## Choisir sa partie
+
+Depuis l’accueil, toucher **Difficulté** pour choisir Débutant, Débutant confirmé, Intermédiaire, Avancé ou Expert. Auto suit les progrès en exercice. Le niveau fixe garde le niveau Auto en mémoire. En championnat, le niveau fixe règle les adversaires du joueur. Les autres rencontres gardent les forces prévues par la coupe.
+
+**Manuel** laisse le contrôle à l’enfant dès le début du match. Un partenaire prend les remises en jeu. **Assisté** joue avant la première commande puis reprend après 2,5 secondes au repos. Les exercices gardent leurs propres règles pour que l’enfant réalise lui-même l’objectif.
+
+Les [18 clubs de la D1 belge](https://www.proleague.be/jpl-clubs) de 2026–2027 sont disponibles en amical. Les noms sont utilisés avec les tenues originales du jeu. Les trois coupes de cinq adversaires gardent leur calendrier et le club choisi au début de la saison. Ce sont des coupes fictives.
+
+## AYN Odin 2
+
+L’export Android ARM64 fonctionne en paysage avec commandes tactiles et manette. Les boutons suivent la disposition logique de la manette Android.
+
+| Action | Commande |
+|---|---|
+| Déplacer le pointeur dans les menus et les défis | Stick gauche ou croix |
+| Faire défiler une liste | Stick droit vertical |
+| Valider une option ou un poste | A |
+| Fermer une liste de l’accueil | B |
+| Courir pendant un match | Stick gauche |
+| Passe / tir / tacle | A / X / B |
+| Pause et reprise | Start |
+
+Le prénom peut être saisi au clavier tactile. Toucher un partenaire ou un espace reste possible. L’iPhone conserve ses menus verticaux.
+
+Avec Godot 4.7.2, son modèle Android debug, un JDK 17 et le SDK Android configurés, créer le dossier `build/android` puis lancer depuis la racine du jeu.
+
+```sh
+godot --headless --editor --path . --import --quit
+godot --headless --path . -s res://tests/unit/run_unit_tests.gd
+godot --headless --path . --export-debug "Android Odin 2" build/android/Demarque-toi-Odin2.apk
+```
+
+Pour afficher la disposition 16:9 sur ordinateur, lancer `godot --path . -- --odin=1`. Le profil de signature de test reste local. La publication sur un magasin demanderait une clé de production.
+
 ## Lancer
 
 Ouvrir le dossier dans Godot 4.7 et lancer la scène principale (`src/app.tscn`).

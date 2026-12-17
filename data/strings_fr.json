@@ -6,15 +6,38 @@
   "position_label": "Choisis ton poste",
   "play": "JOUER",
   "pass": "PASSE",
+  "call_ball": "APPEL",
   "shoot": "TIR",
+  "shield": "ABRI",
+  "feint": "FEINTE",
+  "combinations": {
+    "wall": "Bien joué, ce une-deux !",
+    "third": "Bravo, à trois vous avez trouvé la solution !",
+    "switch_play": "Bravo, tu as changé de côté !",
+    "double_run": "Belle feinte pour te démarquer !",
+    "overlap": "Bien joué sur l’aile !",
+    "press_pair": "Beau pressing à deux !",
+    "trap": "Bravo, vous avez fermé le passage sur la touche !"
+  },
   "tackle": "TACLE",
+  "slide": "GLISSÉ",
   "pause": "Pause",
   "resume": "Reprendre",
   "quit": "Quitter le match",
-  "home_team": "BLEUS",
-  "away_team": "ROUGES",
+  "setup": {
+    "level": "Difficulté", "auto": "Auto", "manual": "Manuel", "assisted": "Assisté",
+    "control": "Commandes", "home": "Mon club", "away": "Rival en amical",
+    "manual_tip": "Tu diriges toujours ton joueur.",
+    "assisted_tip": "Après une pause, le jeu t’aide.",
+    "auto_tip": "Le niveau suit tes progrès.",
+    "gamepad": "A  Passe / Appel    X  Tir    B  Geste / Tacle    Y  Glissé    Start  Pause"
+  },
+  "home_team": "BRU",
+  "away_team": "STA",
   "goal": "BUT !",
+  "versus": "%s  contre  %s",
   "half_time": "Mi-temps",
+  "foul": "Faute !",
   "full_time": "Fin du match",
   "joystick_hint": "Glisse ici pour courir",
   "tap_hint": "Touche un copain pour lui passer le ballon",
@@ -94,7 +117,7 @@
   "stats": {
     "title_end": "Fin du match",
     "title_left": "Ton match",
-    "score_line": "BLEUS %d - %d %s",
+    "score_line": "%s %d - %d %s",
     "played": "tu as joué %d min",
     "counts": {
       "passes": "Passes réussies",
@@ -132,6 +155,28 @@
     "results": {"win": "Gagné %d-%d", "loss": "Perdu %d-%d", "draw": "Nul %d-%d"},
     "match_line": "%s · %s · score %s",
     "back": "Retour"
+  },
+  "daily": {
+    "title": "Défi du jour",
+    "free": "Défis libres",
+    "free_tip": "6 situations, quand tu veux",
+    "todo": "3 situations · série : %d jour(s)",
+    "done_row": "Fait aujourd'hui : %d étoiles · série : %d jour(s)",
+    "done": "Défi du jour réussi ! Série : %d jour(s)",
+    "try_again": "Défi du jour : il faut %d étoiles. Tu peux réessayer !"
+  },
+  "player": {
+    "button": "Mon joueur",
+    "title": "Mon joueur",
+    "hair": "Coiffure",
+    "hair_color": "Cheveux",
+    "skin": "Peau",
+    "accessory": "Accessoire",
+    "need_trophies": "%d trophées",
+    "need_daily": "%d défis du jour",
+    "rewards": "Gagne des trophées et des défis du jour pour en débloquer d'autres.",
+    "back": "‹ Retour",
+    "accessories": {"none": "Aucun", "headband": "Bandeau", "wristbands": "Poignets", "nose_tape": "Bande nez", "captain_band": "Capitaine"}
   },
   "trophies": {
     "title": "Ma vitrine",
@@ -183,7 +228,7 @@
     "restart": "Nouvelle saison",
     "teams_title": "Les équipes",
     "round": "Journée %d sur %d",
-    "next": "Prochain match : BLEUS contre %s",
+    "next": "Prochain match : %s contre %s",
     "play": "JOUER LE MATCH",
     "table_head": ["", "Équipe", "J", "G", "N", "P", "Diff", "Pts"],
     "last_round": "Journée %d",
@@ -199,6 +244,10 @@
     "standings": "Classement",
     "not_counted": "Match pas fini : il ne compte pas pour le championnat.",
     "back": "Retour"
+  },
+  "web": {
+    "turn_portrait": "Tourne ton téléphone en hauteur",
+    "turn_landscape": "Tourne ton téléphone sur le côté pour jouer"
   },
   "roles": {
     "GK": {"name": "Gardien", "short": "GB", "job": "Tu protèges le but. Place-toi entre le ballon et le but, et relance vers un copain libre."},
@@ -360,6 +409,8 @@
     "replay_solution": "La solution",
     "replay_play": "Rejouer",
     "replay_banner_watch": "Revoir au ralenti",
+    "replay_banner_goal": "Le but au ralenti",
+    "replay_banner_woodwork": "Sur le poteau ! Au ralenti",
     "replay_banner_solution": "La bonne solution",
     "replay_banner_play": "À toi ! Rejoue la situation",
     "replay_skip": "Passer",

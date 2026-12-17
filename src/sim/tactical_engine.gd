@@ -10,6 +10,7 @@ extends RefCounted
 
 var state: MatchState
 var cfg: SimConfig
+var child_input: PlayerController
 
 ## Ball path cached for the current tick (see ball_path()).
 var _path_tick := -1
@@ -98,9 +99,68 @@ func threat(point: Vector2, team: int) -> float:
 	return pow(near, 1.4) * central
 
 
+func guides_pass(receiver: SimPlayer) -> bool:
+	return receiver.is_human and child_input != null and cfg.tuning.has("child_pass") and (child_input.manual or child_input.assist_idle)
+
+
+## Integrate the stick, braking and grass drag on the same ticks as the match.
+## Neither the real player nor the ball is moved by the prediction.
+func child_pass_plan(receiver: SimPlayer) -> Dictionary:
+	var rules: Dictionary = cfg.tuning.child_pass
+	var start := state.ball.pos
+	var pos := receiver.pos
+	var velocity := receiver.vel
+	var axis := start.direction_to(pos)
+	var stick := child_input.move if child_input.active else Vector2.ZERO
+	var pace := stick * receiver.max_speed
+	var power := float(rules.speed_base) + start.distance_to(pos) * float(rules.speed_per_m)
+	power += maxf(0.0, pace.dot(axis)) * float(rules.pace_factor) + absf(pace.cross(axis)) * float(rules.cross_factor)
+	var speed := minf(power, float(rules.max_speed))
+	var dt := cfg.t("fixed_dt")
+	var travel := 0.0
+	var distance := 0.0
+	var rolling := speed
+	var acceleration := cfg.t("rolling_decel")
+	var drag := cfg.t("rolling_drag")
+	var held := child_input.held
+	var hold := cfg.t("run_hold_seconds")
+	var initial := cfg.t("run_initial_speed")
+	var running := stick.length() >= cfg.t("run_threshold")
+	var reached := false
+	for i in ceili(float(rules.prediction_seconds) / dt):
+		travel += dt
+		var ramp := minf(1.0, (held + travel) / hold) if running else 0.0
+		velocity = SimPlayer.next_velocity(velocity, pace * lerpf(initial, 1.0, ramp), dt, cfg)
+		pos += velocity * dt
+		rolling = maxf(0.0, rolling - (acceleration + drag * rolling) * dt)
+		distance += rolling * dt
+		if distance >= start.distance_to(pos):
+			reached = true
+			break
+	var aim := clamp_to_pitch(pos, cfg.t("carry_close"))
+	var lane := lane_safety(start, aim, receiver.team, start.distance_to(aim) / travel)
+	# Do not choose a route that crosses a teammate standing in front of the receiver.
+	for mate in state.teammates(receiver):
+		if mate.id == state.carrier_id or mate.pos.distance_to(start) <= cfg.t("kick_reach"):
+			continue
+		var closest := Geometry2D.get_closest_point_to_segment(mate.pos, start, aim)
+		if closest.distance_to(mate.pos) < cfg.t("control_radius"):
+			lane = 0.0
+			break
+	return {"aim": aim, "speed": speed, "lane": lane, "reachable": reached and aim.distance_to(pos) < float(rules.control_reach)}
+
+
 ## Speed of a pass over `distance` metres.
 func pass_speed_for(distance: float) -> float:
 	return clampf(cfg.t("pass_speed_base") + distance * cfg.t("pass_speed_per_m"), cfg.t("pass_speed_min"), cfg.t("pass_speed_max"))
+
+
+func wide_attack(point: Vector2, team: int) -> bool:
+	return absf(point.y) >= cfg.t("cross_width") and absf(state.opp_goal(team).x - point.x) <= cfg.t("cross_depth")
+
+
+func is_cross(origin: Vector2, target: Vector2, team: int) -> bool:
+	return wide_attack(origin, team) and absf(target.y) <= cfg.goal_width and target.distance_to(state.opp_goal(team)) <= cfg.t("finish_range") and absf(origin.y - target.y) >= cfg.goal_width
 
 
 ## Quality 0..1 of a shot from `point` by `team`: goal angle, distance,
@@ -159,6 +219,17 @@ func intercept(p: SimPlayer) -> Dictionary:
 
 ## Formation anchor of `p` for a phase ("attack", "defend", "kickoff"), shifted
 ## with the ball so the block slides together.
+# Read the first steps of a run without predicting an entire dribble.
+func defensive_read(runner: SimPlayer) -> Vector2:
+	var lead := runner.vel * cfg.t("defence_preview")
+	return clamp_to_pitch(runner.pos + lead.limit_length(cfg.t("defence_lead_limit")), 0.5)
+
+
+func pressure_point(carrier: SimPlayer, team: int) -> Vector2:
+	var read := defensive_read(carrier)
+	return read + read.direction_to(state.own_goal(team)) * cfg.t("press_distance")
+
+
 func anchor(p: SimPlayer, phase: String) -> Vector2:
 	var slot := cfg.formation_slot(phase, p.role)
 	var sign := state.attack_sign(p.team)
@@ -168,6 +239,8 @@ func anchor(p: SimPlayer, phase: String) -> Vector2:
 		var ball_progress := state.progress_of(p.team, state.ball.pos)
 		x_from_own += (ball_progress - 0.5) * cfg.length * cfg.t("shape_shift_x")
 		y += state.ball.pos.y * cfg.t("shape_shift_y")
+	if phase == "attack":
+		y *= float(p.style.get("width", 1.0))
 	x_from_own = clampf(x_from_own, 2.0, cfg.length - 2.0)
 	if phase == "kickoff":
 		x_from_own = minf(x_from_own, cfg.half_length - 1.0)
@@ -181,6 +254,19 @@ func anchor(p: SimPlayer, phase: String) -> Vector2:
 ## is not an offensive solution. Returns {home, current}.
 func support_search(p: SimPlayer, from: Vector2, counter: bool, current: Vector2) -> Dictionary:
 	var home := anchor(p, "attack")
+	if p.role == "FWD" and not p.is_keeper:
+		# The forward holds the high line: in the opposing half, ahead of the
+		# ball, a little short of the goal line. Supports from there.
+		var sign_f := state.attack_sign(p.team)
+		var line := forward_line(from, p.team)
+		home.x = sign_f * maxf(home.x * sign_f, line)
+		home = clamp_to_pitch(home, 1.0)
+		var floor_ahead := line - cfg.t("fwd_line_slack") - from.x * sign_f
+		if counter:
+			floor_ahead = maxf(floor_ahead, cfg.t("counter_ahead") * 0.5)
+		if (current.x - from.x) * sign_f < floor_ahead:
+			current = home
+		return {"home": home, "current": current, "min_ahead": floor_ahead}
 	if counter and not p.is_keeper and p.role != "DEF":
 		var sign := state.attack_sign(p.team)
 		var ahead := cfg.t("counter_ahead")
@@ -190,6 +276,14 @@ func support_search(p: SimPlayer, from: Vector2, counter: bool, current: Vector2
 			current = home
 		return {"home": home, "current": current, "min_ahead": ahead * 0.5}
 	return {"home": home, "current": current, "min_ahead": -INF}
+
+
+## Attack-axis depth (x times attack sign) the forward holds when his team has
+## the ball: at least `fwd_min_depth` into the opposing half and `fwd_ahead`
+## ahead of the ball, at most `fwd_goal_gap` from the goal line.
+func forward_line(ball_from: Vector2, team: int) -> float:
+	var ahead := ball_from.x * state.attack_sign(team) + cfg.t("fwd_ahead")
+	return minf(maxf(cfg.t("fwd_min_depth"), ahead), cfg.half_length - cfg.t("fwd_goal_gap"))
 
 
 ## `point` kept inside the pitch with a margin.
@@ -271,6 +365,19 @@ func run_point(p: SimPlayer, ball_from: Vector2) -> Dictionary:
 	var depth := minf(deepest + cfg.t("run_depth"), cfg.half_length - 2.0)
 	if depth <= p.pos.x * sign + 1.0:
 		return {}
-	var point := clamp_to_pitch(Vector2(depth * sign, p.pos.y * 0.7), 1.0)
-	var parts := support_value(p, point, ball_from, point)
-	return {"point": point, "score": parts["score"]}
+	# Lane chosen by the brain for this run, held until the run ends.
+	if state.clock < p.run_lane_until:
+		var held := clamp_to_pitch(Vector2(depth * sign, p.run_lane), 1.0)
+		return {"point": held, "score": support_value(p, held, ball_from, held)["score"], "kind": "held"}
+	# Straight run down the channel, or a diagonal run across the defender.
+	var side := signf(p.pos.y) if absf(p.pos.y) > 0.5 else (1.0 if p.id % 2 == 0 else -1.0)
+	var lanes := {"depth": p.pos.y * 0.7, "cross": p.pos.y - side * cfg.t("cross_run_shift")}
+	if absf(p.pos.y) < cfg.t("cross_run_shift") * 0.5:
+		lanes["cross"] = -side * cfg.t("cross_run_shift")
+	var best := {}
+	for kind: String in lanes:
+		var point := clamp_to_pitch(Vector2(depth * sign, float(lanes[kind])), 1.0)
+		var score: float = support_value(p, point, ball_from, point)["score"]
+		if best.is_empty() or score > float(best.score):
+			best = {"point": point, "score": score, "kind": kind}
+	return best

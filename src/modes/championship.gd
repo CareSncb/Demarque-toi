@@ -13,6 +13,8 @@ const PATH := "res://data/championship.json"
 var path := "user://championship.json"
 var data: Dictionary = {}
 var state: Dictionary = {}
+var selected_club := ""
+var friendly_club := ""
 
 
 func _init(store_path: String = "") -> void:
@@ -21,6 +23,34 @@ func _init(store_path: String = "") -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	data = parsed if parsed is Dictionary else {}
 	load_now()
+	choose_clubs(SaveSystem.new().load_profile())
+
+
+static func clubs() -> Array:
+	return GameData.read("clubs.json")["clubs"]
+
+
+static func club(code: String) -> Dictionary:
+	for item: Dictionary in clubs():
+		if item["short"] == code:
+			return item
+	return {}
+
+
+func choose_clubs(profile: Dictionary) -> void:
+	var defaults := GameData.read("clubs.json")
+	selected_club = String(profile.get("club", ""))
+	friendly_club = String(profile.get("rival", ""))
+	if club(selected_club).is_empty():
+		selected_club = defaults["home"]
+	if club(friendly_club).is_empty() or friendly_club == selected_club:
+		friendly_club = defaults["home"] if selected_club == defaults["away"] else defaults["away"]
+
+
+# Keep the season's club even if the child changes friendly teams.
+func home_code(cup_id: String) -> String:
+	return String(season(cup_id).get("club", selected_club))
+
 
 
 func load_now() -> void:
@@ -71,11 +101,15 @@ func best_rank(cup_id: String) -> int:
 ## A team of `cup_id` (the child's team included): {id, name, short, skill, speed, kit}.
 func team(cup_id: String, team_id: String) -> Dictionary:
 	if team_id == child_id():
-		return {"id": team_id, "name": "Les Bleus", "short": "BLEUS",
+		var home := club(home_code(cup_id))
+		return {"id": team_id, "name": home["name"], "short": home["short"],
 			"skill": float(data["child_team"]["skill"]), "speed": float(data["child_team"]["speed"])}
 	for t: Dictionary in cup(cup_id).get("teams", []):
 		if String(t["id"]) == team_id:
-			return t
+			var result := t.duplicate()
+			var code := String(t["club"])
+			result.merge(club(GameData.read("clubs.json")["home"] if code == home_code(cup_id) else code), true)
+			return result
 	return {}
 
 
@@ -92,7 +126,7 @@ func start_season(cup_id: String, seed: int) -> Dictionary:
 	var table := {}
 	for id: String in ids:
 		table[id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "for": 0, "against": 0}
-	var s := {"cup": cup_id, "seed": seed, "round": 0, "schedule": schedule(ids, seed), "table": table,
+	var s := {"club": selected_club, "cup": cup_id, "seed": seed, "round": 0, "schedule": schedule(ids, seed), "table": table,
 		"results": [], "players": {}, "child": {"placement": [], "team": []}, "done": false, "rank": 0,
 		"titles": []}
 	state["seasons"][cup_id] = s
@@ -161,6 +195,7 @@ func sim_config_for(cup_id: String, home: String, away: String, base: SimConfig 
 	var rules := source.rules.duplicate()
 	var a := team(cup_id, home)
 	var b := team(cup_id, away)
+	tuning["ai_level"] = clampi(roundi((float(b["skill"]) - 0.32) * 10.0), 0, 4)
 	tuning["team_skill_home"] = float(a["skill"])
 	tuning["team_speed_home"] = float(a["speed"])
 	tuning["team_skill_away"] = float(b["skill"])
@@ -184,20 +219,7 @@ func other_jobs(s: Dictionary) -> Array:
 ## each match has its own state). `cancel["stop"] = true` stops early (the
 ## results are then incomplete and must be thrown away).
 static func simulate_all(jobs: Array, cancel: Dictionary = {}) -> Array:
-	var results: Array = []
-	for job: Dictionary in jobs:
-		var m := MatchManager.new()
-		m.setup(int(job["seed"]), "", job["cfg"])
-		var dt := m.cfg.t("fixed_dt")
-		var steps := 0
-		while not m.state.finished:
-			m.step(dt)
-			steps += 1
-			if steps % 300 == 0 and bool(cancel.get("stop", false)):
-				return []
-		results.append({"home": job["home"], "away": job["away"], "score": [int(m.state.score[0]), int(m.state.score[1])],
-			"players": player_counts(m.state, {0: String(job["home"]), 1: String(job["away"])})})
-	return results
+	return OtherMatches.new(jobs).finish(cancel)
 
 
 ## Completed passes and balls won by every player of a match, read from the

@@ -128,6 +128,13 @@ func _support(p: SimPlayer, brain: TeamBrain, out: Dictionary) -> void:
 	out["details"] = {"mine": mine, "best": best, "gap": gap}
 	# A depth run behind the opponents is a good answer too.
 	var sign := state.attack_sign(p.team)
+	# Rate the starting space independently of the team's requested route.
+	var on_route := p.job == "run" and p.run_kind != ""
+	if on_route or (carrier != null and carrier.assisted_by == p.id and p.job == "support"):
+		var route: Vector2 = ai.target_for(p, brain, prev)["point"]
+		out["ideal"] = route
+		if _closing(p, route) >= cfg.t("closing_speed"):
+			quality = maxf(quality, 0.9)
 	var run := engine.run_point(p, from)
 	if not run.is_empty():
 		var run_point: Vector2 = run["point"]
@@ -136,7 +143,7 @@ func _support(p: SimPlayer, brain: TeamBrain, out: Dictionary) -> void:
 			if quality < 0.9:
 				out["alt_job"] = "run" if p.job != "run" else ""
 			quality = maxf(quality, 0.9)
-		elif p.job == "run":
+		elif p.job == "run" and not on_route:
 			out["ideal"] = run_point
 	out["quality"] = quality
 	if quality >= cfg.t("quality_ok"):
@@ -191,6 +198,8 @@ func _cover(p: SimPlayer, out: Dictionary) -> void:
 	var goal := state.own_goal(p.team)
 	var to_goal := (goal - c.pos).normalized()
 	var spot := engine.clamp_to_pitch(c.pos + to_goal * sim.t("cover_distance"), 0.5)
+	if not p.traits.is_empty():
+		spot = ai.cover_point(p, c)
 	var quality := _band(p.pos.distance_to(spot), cfg.t("cover_ok_distance"), cfg.t("cover_bad_distance"))
 	# Anywhere behind the presser, between the ball and our goal, also covers.
 	var rel := p.pos - c.pos

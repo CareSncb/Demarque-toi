@@ -88,6 +88,8 @@ func test_the_match_is_heard_and_the_coach_speaks() -> void:
 	tree.root.add_child(screen)
 	screen.time_scale = 1.0
 	for _i in 60 * 30:
+		if screen.bubble.waiting:
+			screen.resume_correction()
 		screen._process(1.0 / 60.0)
 		if audio.played.has("kick_soft"):
 			break
@@ -96,6 +98,7 @@ func test_the_match_is_heard_and_the_coach_speaks() -> void:
 	assert_true(audio.played.has("kick_soft"), "passes are heard")
 	audio.played.clear()
 	screen.coach.message.emit("Démarque-toi !", 1, "prompt")
+	screen.resume_correction()
 	screen.coach.message.emit("Tu es caché derrière un adversaire.", 1, "explain")
 	assert_eq(audio.spoken, ["Démarque-toi !", "Tu es caché derrière un adversaire."] as Array[String], "the coach says what it shows")
 	assert_eq(audio.played, ["hint"] as Array[String], "a short prompt has its chime")
@@ -130,3 +133,10 @@ func test_parent_settings_switch_the_sound() -> void:
 	assert_false(bool(SaveSystem.read_json(SETTINGS).get("music", true)), "kept for next time")
 	screen.free()
 	audio.free()
+
+func test_french_voice_pack_is_decodable() -> void:
+	var clips := GameData.read("coach_voice.json")
+	assert_true(clips.size() >= 67, "coach lines")
+	for path: String in clips.values():
+		var clip := load(path) as AudioStream
+		assert_true(clip != null and clip.get_length() > 0.15, path)

@@ -14,11 +14,15 @@ const RING_COLOR := Color("#ffd23f")
 
 var manager := MatchManager.new()
 var buffer := SnapshotBuffer.new()
+var _effects := preload("res://src/view/field_effects.gd").new()
 var animator := ActionAnimator.new()
 var camera: MatchCamera
 var controls: TouchControls
 var avatars: Array[MatchAvatar] = []
 var ball_node: MeshInstance3D
+var _ball_time := -INF
+var _in_lineup := false
+var _shadows: MultiMesh
 var ring: MeshInstance3D
 var name_label: Label3D
 var view_time := 0.0
@@ -30,6 +34,9 @@ var forced_stick := Vector2.ZERO
 ## QA captures only: the child's player is steered as a child who does what the
 ## team needs would steer it (runs to the AI's place, passes to the best mate).
 var follow_team := false
+var _local_lead := Vector2.ZERO
+var _mobile_render: RefCounted
+var _native_scale := 1.0
 ## Player id the camera films up close (QA captures only), -1 = normal camera.
 var close_up_id := -1
 ## The coach: analysis of the child's play and the corrections it shows.
@@ -41,6 +48,9 @@ var card: CoachCard
 var recorder: ReplayRecorder
 ## The situation being replayed (null during the real match).
 var replay: ReplaySession
+## Slow-motion replay waiting to start: {at (view time), t (moment), side
+## (which goal), kind ("goal" or "woodwork")}.
+var _goal_replay := {}
 
 var _accumulator := 0.0
 var _last_action_time: Array[float] = []
@@ -55,6 +65,7 @@ var _replay_label: Label
 var _skip_button: Button
 
 ## "match" (friendly match), "learn", "train", "challenge" or "moment".
+## A challenge with option "daily:<date>" is the day's challenge.
 var mode := "match"
 ## The lesson, the theme, or the index of the saved moment.
 var option := ""
@@ -67,6 +78,7 @@ var save := SaveSystem.new()
 ## Where the important mistakes of the match are kept for later.
 var moments := MomentStore.new()
 var level_index := 0
+var _home_short := ""
 ## Speed of the whole game (the level slows it down for beginners; tests set 1).
 var time_scale := 1.0
 var _waiting := ""
@@ -90,13 +102,24 @@ var championship := Championship.new()
 var opponent_id := ""
 var _away_short := ""
 var _others_thread: Thread
+## In a web page (no threads): the other matches, advanced every frame.
+var _others_steps: OtherMatches
+## Plays the other matches frame by frame instead of in a thread.
+var others_without_thread := OS.has_feature("web")
 var _others_cancel := {"stop": false}
 var _league_done: Dictionary = {}
 ## The trophies won during this screen (shown in the end panels).
 var new_trophies: Array[String] = []
+## The day's challenge result once finished (DailyChallenge.status).
+var daily_result := {}
 ## Match events waiting for the view to reach them, to be heard (not before
 ## they are seen).
 var _sound_queue: Array[Dictionary] = []
+## Teammates' shouts, decided from the events (view side).
+var calls := TeammateCalls.new()
+var _ball_prev := Vector3.ZERO
+var _ball_fall := 0.0
+var _step_left := false
 var _step_timer := 0.0
 
 
@@ -119,7 +142,12 @@ func _ready() -> void:
 	var levels := progress.difficulty
 	time_scale = float(levels.level(level_index)["game_speed"])
 	if mode in ["learn", "train", "challenge"]:
-		var ids := ExerciseSession.ids_for(GameData.read("situations.json"), mode, option, role, seed)
+		var data := GameData.read("situations.json")
+		var ids := ExerciseSession.ids_for(data, mode, option, role, seed)
+		if is_daily():
+			# The day's challenge: the same short series all day, for everyone.
+			seed = DailyChallenge.seed_for(daily_date())
+			ids = ExerciseSession.ids_for(data, mode, "", role, seed).slice(0, int(data["daily_length"]))
 		if ids.is_empty():
 			mode = "match"
 		else:
@@ -138,6 +166,10 @@ func _ready() -> void:
 			coach = EducationalFeedback.new(manager)
 	trophies.load_now()
 	championship.load_now()
+	championship.choose_clubs(progress.profile)
+	_home_short = String(_moment.get("club", championship.selected_club))
+	_away_short = String(_moment.get("opponent", championship.friendly_club))
+	var input_mode := String(progress.profile.get("control", "assisted"))
 	if mode == "league":
 		var s := championship.season(option)
 		opponent_id = championship.opponent(s) if not s.is_empty() else ""
@@ -145,12 +177,16 @@ func _ready() -> void:
 			mode = "match"
 		else:
 			_away_short = String(championship.team(option, opponent_id)["short"])
-			manager.setup(championship.match_seed(s), role, championship.sim_config_for(option, championship.child_id(), opponent_id))
+			_home_short = championship.home_code(option)
+			var league_cfg := championship.sim_config_for(option, championship.child_id(), opponent_id)
+			if progress.profile.has("fixed_level"):
+				league_cfg = levels.sim_config(level_index, league_cfg)
+			manager.setup(championship.match_seed(s), role, league_cfg, input_mode)
 			coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
 			statistics = MatchStatistics.new()
 			_start_other_matches(championship.other_jobs(s))
 	if mode == "match":
-		manager.setup(seed, role, levels.sim_config(level_index))
+		manager.setup(seed, role, levels.sim_config(level_index), input_mode)
 		coach = EducationalFeedback.new(manager, levels.analysis_config(level_index))
 		statistics = MatchStatistics.new()
 	coach.texts = func(key: String) -> String: return GameData.text(key)
@@ -158,10 +194,21 @@ func _ready() -> void:
 	buffer.keep_seconds = GameData.view("snapshot_keep_seconds")
 	animator.view_delay = GameData.view("view_delay")
 	animator.min_speedup = GameData.view("min_action_speedup")
-	add_child(PitchBuilder.build(manager.cfg))
+	get_viewport().msaa_3d = int(GameData.quality()["msaa"]) as Viewport.MSAA
+	if ScreenOrientation.handheld() and DisplayServer.get_name() != "headless":
+		_mobile_render = preload("res://src/view/mobile_render.gd").new()
+		_native_scale = get_viewport().scaling_3d_scale
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	var ground := PitchBuilder.build(manager.cfg)
+	add_child(ground)
+	add_child(_effects)
+	_effects.setup(ground)
 	_build_players()
 	ball_node = PitchBuilder.ball()
 	add_child(ball_node)
+	var marks := PitchBuilder.contact_shadows(avatars.size() + 1)
+	add_child(marks)
+	_shadows = marks.multimesh
 	_build_marker()
 	marker = CoachMarker.new()
 	marker.name = "CoachMarker"
@@ -185,8 +232,19 @@ func _ready() -> void:
 
 
 ## The two teams; in a championship match, team 1 wears the opponent's kit.
+## True for the challenge of the day (option "daily:2026-12-15").
+func is_daily() -> bool:
+	return mode == "challenge" and option.begins_with("daily:")
+
+
+func daily_date() -> String:
+	return option.substr(6)
+
+
 func _teams() -> Array[TeamData]:
 	var teams := GameData.teams()
+	teams[0].names = {"fr": Championship.club(_home_short)["name"]}
+	teams[1].names = {"fr": Championship.club(_away_short)["name"]}
 	if opponent_id.is_empty():
 		return teams
 	var raw: Dictionary = (GameData.read("teams.json")["teams"][1] as Dictionary).duplicate(true)
@@ -198,7 +256,10 @@ func _teams() -> Array[TeamData]:
 	raw["kit"] = kit
 	raw["name"] = {"fr": other["name"]}
 	raw["id"] = opponent_id
-	teams[1] = TeamData.from_dict(raw)
+	teams[1] = TeamData.from_dict(raw).against(teams[0])
+	if teams[1].clashes_with(teams[0]):
+		teams[1] = teams[1].wearing({"main": Color("#e44a31"), "secondary": Color("#321e38"),
+			"shorts": Color("#301e36"), "socks": Color("#f16832"), "pattern": "plain"})
 	return teams
 
 
@@ -214,8 +275,13 @@ func _build_players() -> void:
 		if player == null:
 			player = team.players[0]
 		if p.is_human:
+			# His own player: his choices (Mon joueur) over his position's look.
+			var base: Dictionary = player.look if player else {}
+			var profile := save.load_profile()
+			var look := PlayerLook.merged(base, profile, PlayerLook.earned(trophies),
+				int(DailyChallenge.status(profile, DailyChallenge.today())["done"]))
 			player = PlayerData.from_dict({"id": "child", "number": player.number if player else 7,
-				"slot": p.role.to_lower(), "name": first_name, "look": player.look if player else {}})
+				"slot": p.role.to_lower(), "name": first_name, "look": look})
 			player.is_avatar = true
 		var avatar := MatchAvatar.new()
 		avatar.name = "Player%d" % p.id
@@ -261,13 +327,22 @@ func _build_hud() -> void:
 	controls.pass_pressed.connect(_on_pass_pressed)
 	controls.shoot_pressed.connect(func() -> void: manager.controller.request_shot())
 	controls.tackle_pressed.connect(func() -> void: manager.controller.request_tackle())
+	controls.slide_pressed.connect(func() -> void: manager.controller.request_slide())
 	_score_label = Label.new()
 	_score_label.position = Vector2(0, 6)
 	_score_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_score_label.add_theme_font_size_override("font_size", 22)
+	_score_label.add_theme_font_size_override("font_size", 18)
 	_score_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_score_label.add_theme_constant_override("outline_size", 8)
+	var score_style := StyleBoxFlat.new()
+	score_style.bg_color = Color("#0a1e35ed")
+	score_style.border_color = Color("#ffc44d")
+	score_style.border_width_bottom = 3
+	score_style.set_corner_radius_all(7)
+	score_style.set_content_margin_all(4.0)
+	score_style.content_margin_left = 14.0
+	score_style.content_margin_right = 14.0
+	_score_label.add_theme_stylebox_override("normal", score_style)
 	_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_score_label)
 	_banner = Label.new()
@@ -277,9 +352,28 @@ func _build_hud() -> void:
 	_banner.add_theme_color_override("font_color", RING_COLOR)
 	_banner.add_theme_color_override("font_outline_color", Color.BLACK)
 	_banner.add_theme_constant_override("outline_size", 14)
+	# Big outlined letters: a distance-field copy of the font draws each
+	# letter once for every size and outline (a plain one caches every size).
+	var banner_font := (load("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf") as FontFile).duplicate() as FontFile
+	banner_font.multichannel_signed_distance_field = true
+	banner_font.msdf_pixel_range = 32
+	banner_font.msdf_size = 96
+	_banner.add_theme_font_override("font", banner_font)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.visible = false
 	layer.add_child(_banner)
+	if ScreenOrientation.handheld():
+		var hint := Label.new()
+		hint.text = GameData.text("setup.gamepad")
+		hint.add_theme_font_size_override("font_size", 14)
+		hint.add_theme_color_override("font_outline_color", Color.BLACK)
+		hint.add_theme_constant_override("outline_size", 5)
+		hint.position = Vector2(78, 50)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(hint)
+		var fade := hint.create_tween()
+		fade.tween_interval(4.0)
+		fade.tween_property(hint, "modulate:a", 0.0, 0.55)
 	var pause := Button.new()
 	pause.text = "II"
 	pause.custom_minimum_size = Vector2(56, 56)
@@ -291,12 +385,14 @@ func _build_hud() -> void:
 	bubble = CoachBubble.new()
 	layer.add_child(bubble)
 	bubble.shown.connect(_on_coach_said)
+	bubble.resume_button.pressed.connect(resume_correction)
 	_replay_label = Label.new()
 	_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_replay_label.add_theme_font_size_override("font_size", 30)
 	_replay_label.add_theme_color_override("font_color", Color("#ffd23f"))
 	_replay_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_replay_label.add_theme_constant_override("outline_size", 10)
+	_replay_label.add_theme_font_override("font", _banner.get_theme_font("font"))
 	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_label.visible = false
 	layer.add_child(_replay_label)
@@ -331,7 +427,7 @@ func _attach_coach(c: EducationalFeedback) -> void:
 	c.hint_changed.connect(func(hint: Dictionary) -> void:
 		if hint.is_empty():
 			bubble.settle())
-	c.message.connect(bubble.show_message)
+	c.message.connect(_coach_message)
 	c.card_requested.connect(_open_card)
 
 
@@ -362,6 +458,27 @@ func _build_pause_menu() -> Control:
 
 
 ## A coach message: its chime, and the coach's voice says it.
+func _coach_message(text: String, level: int, kind: String) -> void:
+	if text.strip_edges().is_empty() or bubble.waiting or card.visible or summary.visible:
+		return
+	bubble.show_message(text, level, kind)
+	if level > 0 and kind in ["prompt", "explain"] and not get_tree().paused:
+		controls.release_stick()
+		bubble.lock_message(true)
+		get_tree().paused = true
+
+
+func resume_correction() -> void:
+	if not bubble.waiting:
+		return
+	bubble.lock_message(false)
+	var audio := AudioManager.find(self)
+	if audio != null:
+		audio.stop_voice()
+	if not card.visible and not _pause_layer.visible:
+		get_tree().paused = false
+
+
 func _on_coach_said(text: String, _level: int, kind: String) -> void:
 	var audio := AudioManager.find(self)
 	if audio == null:
@@ -391,6 +508,7 @@ func _set_paused(paused: bool) -> void:
 
 ## Level-3 correction at a stoppage: the situation from above, then back to play.
 func _open_card(data: Dictionary) -> void:
+	resume_correction()
 	var colors: Array[Color] = []
 	for team in _teams():
 		colors.append(team.kit.get("main", Color.WHITE))
@@ -428,14 +546,17 @@ func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary
 	if replay_mode == "play":
 		replay.coach.texts = coach.texts
 		replay.coach.hint_changed.connect(marker.show_hint)
-		replay.coach.message.connect(bubble.show_message)
+		replay.coach.message.connect(_coach_message)
 	else:
 		replay.guide_changed.connect(marker.show_hint)
 	controls.visible = replay_mode == "play"
-	_replay_label.text = GameData.text("coach.replay_banner_%s" % replay_mode)
+	var banner := String(record.get("kind", "goal")) if replay_mode == "goal" else replay_mode
+	_replay_label.text = GameData.text("coach.replay_banner_%s" % banner)
 	# What to look for: the whole sentence when watching, the short tip otherwise.
 	var code := String(record["code"])
-	if code.is_empty() and session != null:
+	if replay_mode == "goal":
+		pass
+	elif code.is_empty() and session != null:
 		bubble.show_message(GameData.text("modes.objectives.%s" % session.current["spec"]["objective"]), 1, "explain")
 	elif replay_mode == "watch":
 		bubble.show_message(GameData.text("coach.issues.%s.long" % code), int(record["level"]), "explain")
@@ -446,9 +567,31 @@ func start_replay(replay_mode: String, record: Dictionary = {}, clip: Dictionary
 	_reset_view()
 
 
+## The goal again, slowly, from behind the goal (the live match waits).
+func _start_goal_replay() -> void:
+	var goal_t := float(_goal_replay.t)
+	var clip := recorder.clip(goal_t - coach.cfg.t("goal_replay_before"), goal_t + coach.cfg.t("goal_replay_after"))
+	if clip.is_empty():
+		_goal_replay = {}
+		return
+	start_replay("goal", {"t": goal_t, "code": "", "kind": String(_goal_replay.get("kind", "goal")), "level": 0}, clip)
+	camera.cut()
+
+
 ## Back from a replay to the card, then to the real match.
 func _end_replay() -> void:
 	if replay == null:
+		return
+	if replay.mode == "goal":
+		# Straight back to the live match (the kickoff), no card.
+		replay = null
+		manager = _live
+		_goal_replay = {}
+		marker.show_hint({})
+		controls.visible = session == null and mode != "moment"
+		_replay_label.visible = false
+		_skip_button.visible = false
+		_reset_view()
 		return
 	var result: Dictionary = replay.result() if replay.mode == "play" else {}
 	if not result.is_empty() and session == null:
@@ -543,6 +686,8 @@ func _finish_series() -> void:
 	var total := session.total_stars()
 	if mode == "learn":
 		progress.finish_lesson(option, total)
+	elif mode == "challenge" and is_daily():
+		daily_result = progress.finish_daily(daily_date(), total)
 	elif mode == "challenge":
 		progress.finish_challenges(total)
 	progress.save_now()
@@ -556,6 +701,12 @@ func _finish_series() -> void:
 	var level_text := GameData.text(key) % level_name
 	for id in new_trophies:
 		level_text += "\n" + GameData.text("trophies.new") % GameData.text("trophies.items.%s.name" % id)
+	if not daily_result.is_empty():
+		var needed := int(PlayerLook.rewards()["daily_stars_to_count"])
+		var line := GameData.text("daily.done") % int(daily_result["streak"])
+		if int(daily_result["stars_today"]) < needed:
+			line = GameData.text("daily.try_again") % needed
+		level_text = line + "\n" + level_text
 	if not new_trophies.is_empty():
 		_audio_play("reward")
 	new_trophies.clear()
@@ -620,7 +771,7 @@ func _process_exercise(delta: float) -> void:
 		if session.phase == "play":
 			_read_keyboard()
 		_accumulator = minf(_accumulator + delta * session.speed(), 0.25)
-		while _accumulator >= dt and session.running():
+		while _accumulator >= dt and session.running() and not bubble.waiting:
 			session.step(dt)
 			buffer.record(manager.state)
 			_collect_actions()
@@ -639,6 +790,11 @@ func _process_exercise(delta: float) -> void:
 
 ## The shown time jumps (into or out of a replay): start the view afresh.
 func _reset_view() -> void:
+	_ball_time = -INF
+	_in_lineup = false
+	ball_node.basis = Basis.IDENTITY
+	_effects.reset()
+	_local_lead = Vector2.ZERO
 	buffer.snapshots.clear()
 	buffer.record(manager.state)
 	_accumulator = 0.0
@@ -669,6 +825,11 @@ func _leave() -> void:
 	quit_requested.emit()
 
 
+func _club_name(short: String) -> String:
+	var club := Championship.club(short)
+	return String(club.get("name", short))
+
+
 func _away_name() -> String:
 	return _away_short if not _away_short.is_empty() else GameData.text("away_team")
 
@@ -682,6 +843,7 @@ func record_match() -> Dictionary:
 		var level_id := String(progress.difficulty.level(level_index)["id"])
 		_entry = MatchHistory.entry_for(statistics.summary(coach), manager.state, manager.human().team, role, level_id, first_name)
 		_entry["opponent"] = _away_name()
+		_entry["club"] = _home_short
 		if mode == "league":
 			_entry["cup"] = option
 		# Only a match the child really played himself (not watched on autopilot).
@@ -704,6 +866,7 @@ func _show_summary(finished: bool) -> void:
 			lines.append(GameData.text("league.not_counted"))
 	if not new_trophies.is_empty():
 		_audio_play("reward")
+		_effects.celebrate.call_deferred(summary)
 		# A few names (the panel is small); the others are in "Ma vitrine".
 		var most := int(GameData.view("summary_trophy_names"))
 		var names: Array[String] = []
@@ -722,6 +885,9 @@ func _show_summary(finished: bool) -> void:
 
 ## Simulates the other matches of the round in a thread while the child plays.
 func _start_other_matches(jobs: Array) -> void:
+	if others_without_thread:
+		_others_steps = OtherMatches.new(jobs)
+		return
 	_others_thread = Thread.new()
 	_others_thread.start(Championship.simulate_all.bind(jobs, _others_cancel))
 
@@ -733,6 +899,9 @@ func finish_league() -> Array[String]:
 		return _league_done["lines"]
 	var others: Array = _others_thread.wait_to_finish() if _others_thread != null else []
 	_others_thread = null
+	if _others_steps != null:
+		others = _others_steps.finish()
+		_others_steps = null
 	var me := manager.human()
 	var players := Championship.player_counts(manager.state, {0: championship.child_id(), 1: opponent_id}, me.id)
 	var c := statistics.counts
@@ -759,6 +928,12 @@ func finish_league() -> Array[String]:
 
 
 func _exit_tree() -> void:
+	if _mobile_render != null:
+		get_viewport().scaling_3d_scale = _native_scale
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
+		_mobile_render = null
+	if is_instance_valid(bubble) and bubble.waiting:
+		get_tree().paused = false
 	if _others_thread != null:
 		_others_cancel["stop"] = true
 		_others_thread.wait_to_finish()
@@ -770,21 +945,41 @@ func _save_moments() -> void:
 	if mode != "match" or _moments_saved:
 		return
 	_moments_saved = true
-	moments.add(MomentStore.from_records(coach.records, coach.texts, first_name, role))
+	var clips := MomentStore.from_records(coach.records, coach.texts, first_name, role)
+	for clip: Dictionary in clips:
+		clip["club"] = _home_short
+		clip["opponent"] = _away_short
+	moments.add(clips)
 
 
 # --- Frame update -----------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if bubble.waiting:
+		return
+	if _mobile_render != null and not get_tree().paused:
+		var viewport := get_viewport()
+		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid())
+		if _mobile_render.sample(delta, gpu_ms):
+			viewport.scaling_3d_scale = _native_scale * _mobile_render.scale()
+	if _others_steps != null and not get_tree().paused:
+		# A little ahead of the child's clock, a few steps at a time.
+		_others_steps.advance_to(manager.state.clock + 30.0, int(GameData.view("other_matches_steps")))
 	if replay != null:
 		_process_replay(delta)
 		return
 	if session != null:
 		_process_exercise(delta)
 		return
+	if not _goal_replay.is_empty() and view_time >= float(_goal_replay.at):
+		if card.visible or manager.state.finished:
+			_goal_replay = {}
+		else:
+			_start_goal_replay()
+			return
 	_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
-	_accumulator = minf(_accumulator + delta * time_scale, 0.25)
+	_accumulator = minf(_accumulator + delta * time_scale * lerpf(1.0, 0.54, _effects.goal_focus(view_time)), 0.25)
 	while _accumulator >= dt:
 		recorder.before_step(manager)
 		manager.step(dt)
@@ -796,6 +991,7 @@ func _process(delta: float) -> void:
 		_collect_actions()
 		_accumulator -= dt
 		if get_tree().paused:
+			_accumulator = 0.0
 			break
 	# Show the past by view_delay, plus the part of a step already elapsed.
 	view_time = buffer.latest_time() - animator.view_delay + _accumulator
@@ -811,7 +1007,7 @@ func _process_replay(delta: float) -> void:
 		_read_keyboard()
 	var dt := manager.cfg.t("fixed_dt")
 	_accumulator = minf(_accumulator + delta * replay.speed(), 0.25)
-	while _accumulator >= dt and not replay.finished():
+	while _accumulator >= dt and not replay.finished() and not bubble.waiting:
 		replay.step(dt)
 		buffer.record(manager.state)
 		_collect_actions()
@@ -831,33 +1027,126 @@ func _process_replay(delta: float) -> void:
 
 
 ## Draws the state seen at view_time (public so tests and captures can call it).
+# Integrate the visible displacement, including dribble touches and replay speed.
+static func rolled_basis(previous: Basis, start: Vector3, end: Vector3) -> Basis:
+	var travel := Vector3(end.x - start.x, 0.0, end.z - start.z)
+	var distance := travel.length()
+	if distance < 0.00001 or distance > 2.0:
+		return previous
+	var radius := GameData.view("ball_radius")
+	var airborne := smoothstep(radius, radius + 0.12, minf(start.y, end.y))
+	var angle := distance / radius * lerpf(1.0, 0.34, airborne)
+	return previous.rotated(Vector3.UP.cross(travel) / distance, angle).orthonormalized()
+
+
+func local_motion(child: SimPlayer, fraction: float) -> Vector2:
+	if child.stun > 0.0 or child.dives_until > manager.state.clock or manager._sliding(child):
+		return Vector2.ZERO
+	if child.has_gloves_on_ball or child.must_pass or manager.controller.move.is_zero_approx():
+		return Vector2.ZERO
+	var step := child.vel.limit_length(child.max_speed) * fraction
+	var predicted := manager.engine.clamp_to_pitch(child.pos + step, -manager.cfg.t("bounds_margin"))
+	return predicted - child.pos
+
+
 func render(delta: float) -> void:
 	var view := buffer.sample(view_time)
 	if view.is_empty():
 		return
+	if view.lineup and not _in_lineup:
+		camera.setup()
+		# The very first kickoff of a match: present the two teams.
+		if manager.state.clock < 0.5 and replay == null and session == null and mode != "moment":
+			camera.start_intro(GameData.view("intro_seconds"))
+			# Smaller letters: big outlined glyphs cost video memory (each one
+			# is drawn into the font cache).
+			_show_banner(GameData.text("versus") % [_club_name(_home_short), _club_name(_away_name())], view_time,
+				int(GameData.view("versus_font_size")))
+		_local_lead = Vector2.ZERO
+		_ball_time = -INF
+		for avatar in avatars:
+			avatar.clear_actions()
+	_in_lineup = view.lineup
 	var positions: PackedVector2Array = view["pos"]
 	var facings: PackedVector2Array = view["facing"]
 	var velocities: PackedVector2Array = view["vel"]
+	var ball: Vector3 = view["ball"]
+	# Follow the latest local step, leaving recorded snapshots and replay intact.
+	var child := manager.human()
+	if child != null and replay == null and not follow_team:
+		var id := child.id
+		var lead := Vector2.ZERO
+		if manager.controller.active and manager.state.in_play() and (int(view["carrier"]) == id) == (manager.state.carrier_id == id):
+			# The simulation advances at 30 Hz. Complete the fractional step
+			# visually, without writing predicted positions back into a replay.
+			var fraction := clampf(_accumulator, 0.0, manager.cfg.t("fixed_dt"))
+			var offset := local_motion(child, fraction)
+			lead = (child.pos + offset - positions[id]).limit_length(child.max_speed * (animator.view_delay + fraction))
+		_local_lead = _local_lead.move_toward(lead, delta * child.max_speed * 2.0)
+		positions[id] += _local_lead
+		if int(view["carrier"]) == id:
+			ball += Vector3(_local_lead.x, 0.0, _local_lead.y)
+		if not lead.is_zero_approx():
+			velocities[id] = child.vel
+			facings[id] = child.facing
+	ball.y += GameData.view("ball_radius")
+	var nearest := INF
+	var displayed := ball
 	for avatar in avatars:
 		var i := avatar.sim_id
-		avatar.show_motion(positions[i], facings[i], velocities[i])
 		avatar.update_actions(view_time)
-	var ball: Vector3 = view["ball"]
-	ball_node.position = Vector3(ball.x, ball.y + GameData.view("ball_radius"), ball.z)
+		var watch := Vector2(ball.x, ball.z) - positions[i] if view["marking"][i] else Vector2.ZERO
+		if view.marking[i] >= 2 and velocities[i].length() > 0.4:
+			# Half-open hips: keep running while watching the passer.
+			watch = velocities[i].normalized().slerp(watch.normalized(), 0.38)
+		avatar.show_motion(positions[i], facings[i], velocities[i], watch)
+		avatar.animate(ball, view.marking[i] == 1, view.hands == i, view.marking[i] == 3, view.impacts[i], view.leans[i])
+		if view.hands == i:
+			displayed = avatar.gloves()
+		elif view.hands == -1 and avatar._keeper:
+			displayed = avatar.save_contact(displayed)
+		_shadows.set_instance_transform(i, Transform3D(Basis.IDENTITY, avatar.position + Vector3.UP * 0.012))
+		if view.hands == -1 and avatar.gesture.get("won", false):
+			var tackle_age := absf(view_time - float(avatar.gesture["contact_at"]))
+			if tackle_age < nearest:
+				nearest = tackle_age
+				displayed = avatar.tackle_contact(ball)
+		if view.hands == -1 and not avatar.gesture.is_empty() and avatar.gesture["variant"] != "":
+			var age := absf(view_time - float(avatar.gesture["contact_at"]))
+			if age < nearest:
+				nearest = age
+				displayed = avatar.touch_ball(ball)
+	displayed = _effects.display(displayed, view_time, delta)
+	_ball_sounds(ball, delta)
+	var elapsed := view_time - _ball_time
+	if elapsed > 0.0 and elapsed < 0.2:
+		ball_node.basis = rolled_basis(ball_node.basis, ball_node.position, displayed)
+	_ball_time = view_time
+	ball_node.position = displayed
+	var shadow := Vector3(displayed.x, 0.013, displayed.z)
+	_shadows.set_instance_transform(avatars.size(), Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.37), shadow))
 	var me := manager.human()
 	var human_pos := positions[me.id] if me != null else Vector2.ZERO
 	ring.position = Vector3(human_pos.x, 0.03, human_pos.y)
 	_play_sounds(velocities[me.id] if me != null else Vector2.ZERO, delta)
 	marker.follow(human_pos, delta)
 	name_label.position = Vector3(human_pos.x, 2.1, human_pos.y)
-	if close_up_id >= 0:
+	if replay != null and replay.mode == "goal" and not _goal_replay.is_empty():
+		camera.replay_view(displayed, float(_goal_replay.side), delta, manager.cfg)
+	elif close_up_id >= 0:
 		var subject := positions[close_up_id]
+		name_label.visible = false
 		camera.position = Vector3(subject.x + 1.5, 2.2, subject.y + 4.5)
 		camera.look_at(Vector3(subject.x, 0.8, subject.y), Vector3.UP)
 	else:
 		# During a correction the camera keeps the child AND the right place in view.
 		var focus := human_pos.lerp(marker.ideal(), 0.5) if marker.is_showing() else human_pos
-		camera.follow(Vector2(ball.x, ball.z), focus, delta)
+		var zoom := 0.0
+		if me != null:
+			var gesture := avatars[me.id].gesture
+			if gesture.has("move") or gesture.get("action", "") == "shot":
+				zoom = GameData.view("duel_zoom" if gesture.has("move") else "shot_zoom")
+		camera.follow(Vector2(displayed.x, displayed.z), focus, delta, human_pos, _effects.goal_focus(view_time), zoom)
 	_update_hud()
 
 
@@ -875,31 +1164,183 @@ func _play_sounds(child_velocity: Vector2, delta: float) -> void:
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = float(audio.tuning["step_interval"])
-			audio.play("step")
+			# Left foot, right foot: two slightly different studs on the grass.
+			_step_left = not _step_left
+			audio.play("step", 0.0, 0.94 if _step_left else 1.06)
 	else:
 		_step_timer = 0.0
+
+
+func _gesture(p: SimPlayer) -> Dictionary:
+	var s := manager.state
+	var dt := manager.cfg.t("fixed_dt")
+	if p.action in ["stumble", "fall", "hurdle", "dribble"]:
+		return _reaction_plan(p)
+	var before := buffer.sample(p.action_time - dt)
+	var start: Vector3 = before["ball"]
+	var previous: Vector2 = before["facing"][p.id]
+	var from: Vector2 = before["pos"][p.id]
+	var kick := p.action in ["pass", "shot"]
+	var dir := s.ball.vel.normalized() if kick else (Vector2(start.x, start.z) - from).normalized()
+	if dir.is_zero_approx() or not (kick or p.action in ["control", "tackle"]):
+		dir = p.facing
+	var target: Vector2 = s.pending_pass.get("point", s.opp_goal(p.team))
+	var space := int(s.pending_pass.get("target_id", 0)) == -1
+	var variant := ActionAnimator.choose(p.action, from.distance_to(target), previous.dot(dir), p.vel.length(), space)
+	if p.action == "shot":
+		variant = ActionAnimator.shot_style(from.distance_to(target), p.vel.length(), dir)
+	if variant == "receive" and not s.events.is_empty():
+		for i in range(s.events.size() - 1, -1, -1):
+			var e := s.events[i]
+			if float(e["t"]) < s.clock - dt * 0.5:
+				break
+			if e["type"] == "interception" and e["player"] == p.id:
+				variant = "intercept"
+	var foot := ActionAnimator.kicking_foot(dir, Vector2(start.x, start.z) - from)
+	var challenge := p.action in ["tackle", "beaten"]
+	var facing := previous.slerp(dir, 0.5).normalized() if challenge and not previous.is_zero_approx() else dir
+	if challenge:
+		# Half turned to the ball, reach with the leg on the ball's side of that body.
+		foot = ActionAnimator.kicking_foot(facing, Vector2(start.x, start.z) - from)
+	var plan := animator.plan("tackle" if challenge else p.action, p.action_time, variant, foot)
+	plan["facing"] = facing
+	plan["velocity"] = p.vel
+	if challenge:
+		plan["won"] = _won_tackle(p)
+	if p.action == "slide":
+		plan.start = p.action_time
+		plan.contact_at = p.action_time + 0.18
+		plan.duration = manager.cfg.t("slide_duration")
+		plan.full_duration = plan.duration
+		plan.skip = 0.0
+		plan.facing = p.slide_dir
+		plan.drive = manager.cfg.t("slide_drive")
+		plan.foot = ActionAnimator.kicking_foot(p.slide_dir, Vector2(start.x, start.z) - from)
+		plan.won = false
+	if p.action == "save":
+		plan.catch_height = clampf(start.y + GameData.view("ball_radius"), 0.12, 1.65)
+		plan.facing = Vector2(s.attack_sign(p.team), 0.0)
+	if p.action == "dive":
+		plan.start = p.action_time
+		plan.contact_at = p.action_time + p.save_lead
+		plan.duration = manager.cfg.t("keeper_recovery")
+		plan.full_duration = plan.duration
+		plan.skip = 0.0
+		plan.facing = Vector2(s.attack_sign(p.team), 0)
+		plan.side = -p.skill_side * s.attack_sign(p.team)
+		plan.high = clampf(p.save_height / 1.65, 0.0, 1.0)
+		plan.lateral = clampf(absf(p.save_target.y - p.pos.y) / 0.95, 0.0, 1.0)
+	if p.action == "roll_out":
+		plan.facing = s.ball.vel.normalized()
+	if plan.has("move"):
+		plan["side"] = p.skill_side
+		plan["facing"] = Vector2.ZERO
+	if variant.is_empty():
+		return plan
+	var radius := GameData.view("ball_radius")
+	var style: Dictionary = GameData.read("view_tuning.json")["strike_variants"][variant]
+	var scale_y := avatars[p.id].rig.skeleton.global_basis.y.length()
+	var first_time := p.action == "shot" and bool(s.pending_shot.get("first_time", false))
+	plan["first_time"] = first_time
+	plan["strike_height"] = s.ball.height / scale_y if first_time else 0.0
+	var rest := avatars[p.id].strike_point(p.pos, dir, foot, style, plan.strike_height)
+	plan["rest"] = Vector3(rest.x, radius + (s.ball.height if first_time else 0.0), rest.y)
+	plan["at_impact"] = Vector3(s.ball.pos.x, radius + s.ball.height, s.ball.pos.y)
+	# A reception may reposition the ball and reset its height. Sample
+	# the last free-flight interval before that correction.
+	if first_time or p.action == "control":
+		var prior: Vector3 = buffer.sample(p.action_time - 2.0 * dt).ball
+		plan["incoming"] = (start - prior) / dt
+	plan["ball_velocity"] = Vector3(s.ball.vel.x, s.ball.vz, s.ball.vel.y)
+	plan["aim"] = Vector3(target.x, 0.0, target.y) if kick else start
+	return plan
+
+
+## A tackle won by `p` on this step (the event is logged with the action).
+func _won_tackle(p: SimPlayer) -> bool:
+	var s := manager.state
+	for i in range(s.events.size() - 1, -1, -1):
+		var e := s.events[i]
+		if float(e["t"]) < s.clock - 0.001:
+			break
+		if e["type"] == "tackle_won" and int(e["player"]) == p.id:
+			return true
+	return false
+
+
+## Layered reactions to contacts. Falls replace the body pose (idle base),
+## stumbles and hurdles play over the running cycle.
+func _reaction_plan(p: SimPlayer) -> Dictionary:
+	var cfg := manager.cfg
+	var duels: Dictionary = cfg.tuning.duels
+	var plan := {"action": p.action, "state": "react_hit", "clip": "idle", "variant": "", "foot": "right",
+		"start": p.action_time, "contact_at": p.action_time, "skip": 0.0, "dir": p.reaction_dir}
+	match p.action:
+		"fall":
+			# Let the running clip hand over to the procedural fall.
+			plan.contact_at = p.action_time + GameData.view("blend_seconds")
+			plan.ground = float(duels.fall_ground)
+			plan.duration = float(duels.fall_ground) + float(duels.fall_rise) + GameData.view("fall_extra_seconds")
+			plan.facing = p.facing
+		"stumble":
+			plan.overlay = true
+			plan.duration = GameData.view("stumble_seconds")
+			plan.severity = clampf(0.55 + p.balance_loss * 0.6, 0.55, 1.0)
+		"hurdle":
+			plan.overlay = true
+			plan.duration = float(duels.evade_seconds) + GameData.view("hurdle_extra_seconds")
+			plan.side = p.skill_side
+		"dribble":
+			# The boot meets the ball at the simulated touch.
+			plan.overlay = true
+			plan.foot = "right" if p.touch_foot > 0.0 else "left"
+			plan.start = p.action_time - GameData.view("touch_lead")
+			plan.duration = GameData.view("touch_lead") + GameData.view("touch_follow")
+	plan.full_duration = plan.duration
+	return plan
 
 
 func _collect_actions() -> void:
 	var state := manager.state
 	for p in state.players:
+		if p.impact_at == state.clock:
+			avatars[p.id].prepare_contact(p.impact_at, p.impact)
+		if p.slide_ball_at == state.clock:
+			avatars[p.id].register_contact(p.slide_ball_at)
 		if p.action_time != _last_action_time[p.id]:
 			_last_action_time[p.id] = p.action_time
 			if ActionAnimator.has_clip(p.action):
-				var plan := animator.plan(p.action, p.action_time)
-				plan["facing"] = p.facing
+				var plan := _gesture(p)
 				avatars[p.id].queue_action(plan)
 	while _events_seen < state.events.size():
 		var e: Dictionary = state.events[_events_seen]
 		_events_seen += 1
 		_sound_queue.append(e)
-		if e["type"] == "goal":
+		if replay == null:
+			var me := manager.human()
+			for c in calls.react(e, state, me.id if me != null else -1):
+				_queue_sound(c)
+		_effects.record(e, state)
+		if e["type"] == "save":
+			avatars[int(e.player)].register_save(state.clock, e.get("parried", false))
+		elif e["type"] == "goal":
 			var scorers: int = e["team"]
 			for p in state.players:
 				var kind := "celebrate" if p.team == scorers else "dejected"
 				var plan := animator.plan(kind, float(e["t"]) + 0.3)
 				avatars[p.id].queue_action(plan)
 			_show_banner(GameData.text("goal"), float(e["t"]) + animator.view_delay)
+			if replay == null and session == null and mode != "moment" and not state.finished:
+				_goal_replay = {"at": float(e["t"]) + coach.cfg.t("goal_replay_delay"), "t": float(e["t"]),
+					"side": float(state.attack_sign(scorers)), "kind": "goal"}
+		elif e["type"] == "woodwork":
+			# A shot on the post or the bar: a nice moment, shown again too
+			# (a goal that follows replaces it).
+			if replay == null and session == null and mode != "moment" and not state.finished:
+				_goal_replay = {"at": float(e["t"]) + coach.cfg.t("goal_replay_delay"), "t": float(e["t"]),
+					"side": signf(float(e.get("x", 1.0))), "kind": "woodwork"}
+		elif e["type"] == "foul":
+			_show_banner(GameData.text("foul"), float(e["t"]) + animator.view_delay)
 		elif e["type"] == "half_time":
 			_show_banner(GameData.text("half_time"), float(e["t"]))
 		elif e["type"] == "full_time":
@@ -910,8 +1351,39 @@ func _collect_actions() -> void:
 					_summary_in = GameData.view("summary_delay")
 
 
-func _show_banner(text: String, at: float) -> void:
+## The ball landing after a lob (a thud, louder when it falls faster) and the
+## crowd ambience that rises near the goals and on chances.
+func _ball_sounds(ball: Vector3, delta: float) -> void:
+	var audio := AudioManager.find(self)
+	if audio == null or delta <= 0.0:
+		_ball_prev = ball
+		return
+	var radius := GameData.view("ball_radius")
+	var vy := (ball.y - _ball_prev.y) / delta
+	if absf(vy) > 25.0 or ball.distance_to(_ball_prev) > 3.0:
+		_ball_fall = 0.0  # moved for a restart, not a flight
+	elif vy < -0.5:
+		_ball_fall = maxf(_ball_fall, -vy)
+	elif ball.y < radius + 0.12:
+		if _ball_fall > 2.0:
+			audio.play("bounce", float(audio.tuning["bounce_db"]) + clampf(_ball_fall - 4.0, -4.0, 6.0))
+		_ball_fall = 0.0
+	_ball_prev = ball
+	var danger := smoothstep(0.55, 0.95, absf(ball.x) / manager.cfg.half_length)
+	audio.ambience_level(maxf(danger * 0.6, _effects.crowd_excitement(view_time)), delta)
+
+
+## Puts a sound in the time-ordered queue (a call may be a little later).
+func _queue_sound(sound: Dictionary) -> void:
+	var at := _sound_queue.size()
+	while at > 0 and float(_sound_queue[at - 1].get("t", 0.0)) > float(sound["t"]):
+		at -= 1
+	_sound_queue.insert(at, sound)
+
+
+func _show_banner(text: String, at: float, size: int = 64) -> void:
 	_banner.text = text
+	_banner.add_theme_font_size_override("font_size", size)
 	_banner_until = at + 2.0
 	_banner.set_meta("from", at)
 
@@ -920,12 +1392,12 @@ func _update_hud() -> void:
 	var state := manager.state
 	var minutes := int(state.clock) / 60
 	var seconds := int(state.clock) % 60
-	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [GameData.text("home_team"), state.score[0], state.score[1],
+	_score_label.text = "%s  %d - %d  %s     %02d:%02d" % [_home_short, state.score[0], state.score[1],
 		_away_name(), minutes, seconds]
 	if session != null:
 		_score_label.text = GameData.text("modes.situation_of") % [mini(session.index + 1, session.count()), session.count()]
-	_score_label.size.x = get_viewport().get_visible_rect().size.x
-	_score_label.position.x = 0.0
+	_score_label.reset_size()
+	_score_label.position.x = (get_viewport().get_visible_rect().size.x - _score_label.size.x) * 0.5
 	var from := float(_banner.get_meta("from", -10.0))
 	_banner.visible = view_time >= from and view_time < _banner_until
 	if _banner.visible:
@@ -936,8 +1408,13 @@ func _update_hud() -> void:
 	if me != null:
 		var has_ball := state.carrier_id == me.id
 		var c := state.carrier()
-		var can_tackle := c != null and c.team != me.team and c.pos.distance_to(me.pos) < manager.cfg.t("tackle_range") + 1.5
-		controls.show_buttons(has_ball, can_tackle)
+		var can_tackle := manager.can_challenge(me)
+		var skill := ""
+		if has_ball and not me.must_pass and manager.controller.recovery <= 0.0 and manager.nearest_threat(me) != null:
+			skill = "feint" if manager.controller.move.length() >= manager.cfg.t("run_threshold") else "shield"
+		var call_available := c != null and not has_ball and c.team == me.team and manager.engine.guides_pass(me)
+		controls.show_buttons(has_ball, can_tackle, skill, call_available, me.has_gloves_on_ball, manager.can_finish_pass(me), manager.can_slide(me))
+		controls.clear_sightlines(camera.unproject_position(ring.position), camera.unproject_position(ball_node.position))
 
 
 # --- Child input ------------------------------------------------------------
@@ -954,6 +1431,8 @@ func _read_keyboard() -> void:
 	var stick: Vector2 = forced_stick
 	if stick == Vector2.ZERO and controls != null:
 		stick = controls.stick()
+	if stick == Vector2.ZERO:
+		stick = pad_direction()
 	var screen_move: Vector2 = stick if stick.length() > 0.0 else move.limit_length(1.0)
 	if screen_move.length() > 0.0 or manager.controller.active:
 		manager.controller.set_move(camera.screen_to_field_direction(screen_move))
@@ -966,14 +1445,50 @@ func _steer_like_the_team() -> void:
 		var aim := manager.ai.target_for(me, manager.brains[me.team], me.target)
 		var gap: Vector2 = aim.get("point", me.pos) - me.pos
 		manager.controller.set_move(gap.normalized() if gap.length() > 0.3 else gap / 0.3)
-	elif manager.state.clock - me.action_time > 0.7:
+	else:
+		# With the ball: carry it towards the other goal (not on towards his
+		# defensive spot, which once took the ball into his own net).
+		manager.controller.set_move((manager.state.opp_goal(me.team) - me.pos).normalized())
+	if manager.state.carrier_id == me.id and manager.state.clock - me.action_time > 0.7:
 		var best := -INF
-		var target := me.pos
+		var target: Variant = null
 		for o in manager.ai.score_options(me):
 			if String(o["kind"]) == "pass" and float(o["value"]) > best:
 				best = float(o["value"])
 				target = manager.state.player(int(o["to"])).pos
-		manager.controller.request_pass(target)
+		if target != null:
+			manager.controller.request_pass(target)
+
+
+static func pad_direction() -> Vector2:
+	for device in Input.get_connected_joypads():
+		var raw := Vector2(Input.get_joy_axis(device, JOY_AXIS_LEFT_X), Input.get_joy_axis(device, JOY_AXIS_LEFT_Y))
+		var direction := filter_pad(raw)
+		if not direction.is_zero_approx():
+			return direction
+	return Vector2.ZERO
+
+
+static func filter_pad(raw: Vector2) -> Vector2:
+	var dead := GameData.view("joystick_dead_zone")
+	return raw.normalized() * clampf((raw.length() - dead) / (1.0 - dead), 0.0, 1.0)
+
+
+func pad_playing() -> bool:
+	if get_tree().paused or card.visible or summary.visible:
+		return false
+	if replay != null:
+		return replay.mode == "play"
+	return session == null or session.phase == "play"
+
+
+func pad_action(key: int) -> void:
+	match key:
+		JOY_BUTTON_A: _on_pass_pressed()
+		JOY_BUTTON_X: manager.controller.request_shot()
+		JOY_BUTTON_B: manager.controller.request_tackle()
+		JOY_BUTTON_Y: manager.controller.request_slide()
+		JOY_BUTTON_START: _set_paused(true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -983,6 +1498,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.physical_keycode:
 			KEY_SPACE: manager.controller.request_shot()
 			KEY_E: manager.controller.request_tackle()
+			KEY_G: manager.controller.request_slide()
 			KEY_F: _on_pass_pressed()
 			KEY_ESCAPE: _set_paused(not get_tree().paused)
 
@@ -1011,7 +1527,10 @@ func _on_pitch_tapped(screen_position: Vector2) -> void:
 ## PASSE button: to the teammate best placed in the running direction.
 func _on_pass_pressed() -> void:
 	var me := manager.human()
-	if me == null or manager.state.carrier_id != me.id:
+	if me == null:
+		return
+	if manager.state.carrier_id != me.id:
+		manager.controller.ask_for_ball()
 		return
 	var direction := manager.controller.move if manager.controller.move.length() > 0.2 else me.facing
 	var best: SimPlayer = null

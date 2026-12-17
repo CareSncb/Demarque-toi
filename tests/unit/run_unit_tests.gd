@@ -5,10 +5,16 @@ extends SceneTree
 ## Exit code 0 when every test passes, 1 otherwise.
 
 const SUITES: Array[String] = [
+	"res://tests/unit/sim/test_targeted_pass.gd",
 	"res://tests/unit/sim/test_ball_physics.gd",
 	"res://tests/unit/sim/test_tactical_engine.gd",
 	"res://tests/unit/sim/test_team_brain.gd",
 	"res://tests/unit/sim/test_ai_coherence.gd",
+	"res://tests/unit/sim/test_duels.gd",
+	"res://tests/unit/sim/test_dribbles.gd",
+	"res://tests/unit/sim/test_team_play.gd",
+	"res://tests/unit/sim/test_ball_frame.gd",
+	"res://tests/unit/sim/test_keeper_play.gd",
 	"res://tests/unit/analysis/test_position_analyzer.gd",
 	"res://tests/unit/analysis/test_coach.gd",
 	"res://tests/unit/analysis/test_coach_over_a_match.gd",
@@ -21,6 +27,9 @@ const SUITES: Array[String] = [
 	"res://tests/unit/audio/test_audio.gd",
 	"res://tests/unit/view/test_view_logic.gd",
 	"res://tests/unit/view/test_screens.gd",
+	"res://tests/unit/view/test_goal_replay.gd",
+	"res://tests/unit/audio/test_teammate_calls.gd",
+	"res://tests/unit/modes/test_daily_and_look.gd",
 ]
 
 
@@ -35,6 +44,7 @@ func _run() -> void:
 	var audio := root.get_node_or_null("Audio")
 	if audio != null:
 		audio.set("settings_path", "user://test_runner_settings.json")
+		audio.set("settings", {"music": false, "sounds": false, "voice": false})
 		audio.set("speaker", func(_text: String) -> void: pass)
 	for path: String in SUITES:
 		var script: GDScript = load(path)

@@ -6,7 +6,10 @@ extends Node
 ##   [--tab=report|maps|errors|matches|code --open=<n> --scroll=<px>] (parent, no PIN asked: that tab;
 ##      open its n-th error or match; --replay3d=1: its 3D replay) ; [--pin_try=<code> --tries=<n>] (pin: type it n times)
 ##      [--joystick=x,y] (match: hold this joystick vector, screen space)
-##      [--until=<event> --after=<s> --close_up=1] (stop at a sim event, film its player)
+##      [--until=<event> --pattern=<kind> --after=<s> --close_up=1] (stop at a sim event, film its player)
+##      [--record_audio=<wav>] (keep the game's sound until the capture)
+##      [--screen=player --look=hair:curly,hair_color:#c4472b,skin:2,accessory:headband --rewards=<trophies>,<days>]
+##      [--until=goal --in_replay=<s>] (stop inside the goal's slow-motion replay, <s> before the goal)
 ##      [--pause=1] (open the pause menu)
 ##      [--until_coach=hint|explain|praise|card --still=1 --after=<s>] (stop when the coach shows it)
 ##      [--replay=watch|solution|play --replay_at=<s>] (after --until_coach=card: replay its moment)
@@ -31,6 +34,10 @@ var _child_role := "LEFT"
 
 func _ready() -> void:
 	_args = _user_args()
+	var pad := preload("res://src/view/pad_navigation.gd").new()
+	add_child(pad)
+	pad.screen = func() -> Node: return _screen
+	add_child(preload("res://src/ui/rotate_hint.gd").new())
 	var profile := SaveSystem.new().load_profile()
 	_child_name = String(profile.get("first_name", ""))
 	_child_role = String(profile.get("role", "LEFT"))
@@ -40,6 +47,8 @@ func _ready() -> void:
 		_show_progress()
 	elif String(_args.get("screen", "home")) == "showcase":
 		_show_showcase()
+	elif String(_args.get("screen", "home")) == "player":
+		_show_player()
 	elif String(_args.get("screen", "home")) == "pin":
 		_show_pin()
 	elif String(_args.get("screen", "home")) == "parent":
@@ -57,6 +66,8 @@ func _ready() -> void:
 			String(_args.get("mode", "match")), String(_args.get("option", "")))
 	else:
 		_show_home()
+	if _args.has("record_audio"):
+		_record_audio_start()
 	if _args.has("capture"):
 		_capture.call_deferred()
 	elif _args.has("measure"):
@@ -82,6 +93,7 @@ func _show_home() -> void:
 	home.mode_requested.connect(_start_mode)
 	home.progress_requested.connect(_show_progress)
 	home.showcase_requested.connect(_show_showcase)
+	home.player_requested.connect(_show_player)
 	home.parent_requested.connect(_show_pin)
 	home.championship_requested.connect(func(first_name: String, role: String) -> void:
 		_child_name = first_name
@@ -100,6 +112,39 @@ func _show_progress() -> void:
 	add_child(progress)
 	progress.back_pressed.connect(_show_home)
 	_screen = progress
+
+
+## "Mon joueur": the child dresses his player.
+func _show_player() -> void:
+	_clear()
+	ScreenOrientation.portrait(get_tree())
+	_sound_for(false)
+	var screen := PlayerScreen.new()
+	if _args.has("look"):
+		# Captures: --look=hair:curly,skin:2 on a separate profile (and
+		# --rewards=<trophies>,<daily days> to open the locked ones).
+		screen.save.path = "user://capture_look_profile.json"
+		screen.trophies.path = "user://capture_look_trophies.json"
+		var profile := screen.save.load_profile()
+		profile.erase("look")
+		if _args.has("rewards"):
+			var parts := String(_args["rewards"]).split(",")
+			var days := {}
+			for i in int(parts[1]):
+				days["2026-01-%02d" % (i + 1)] = 9
+			profile["daily"] = {"done": int(parts[1]), "days": days}
+			var earned := {}
+			for i in int(parts[0]):
+				earned["capture_%d" % i] = {"count": 1}
+			SaveSystem.write_json(screen.trophies.path, {"earned": earned})
+		screen.save.save_profile(profile)
+	add_child(screen)
+	if _args.has("look"):
+		for pair: String in String(_args["look"]).split(","):
+			var kv := pair.split(":")
+			screen.choose(kv[0], int(kv[1]) if kv[0] == "skin" else kv[1])
+	screen.back_pressed.connect(_show_home)
+	_screen = screen
 
 
 func _show_showcase() -> void:
@@ -284,6 +329,7 @@ func _play_until_coach(match_screen: MatchScreen, wanted: String, after: float) 
 				if kind == wanted: seen["hit"] = true)
 	if _args.has("still"):
 		match_screen.manager.controller.active = true
+		match_screen.manager.controller.assist_idle = false
 	var dt := match_screen.manager.cfg.t("fixed_dt")
 	var hit_at := -1.0
 	for i in int(600.0 / dt):
@@ -398,6 +444,11 @@ func _capture() -> void:
 			if found_at >= 0.0:
 				# Last moments in real time, so animations advance with the view.
 				await get_tree().process_frame
+				if _args.has("in_replay"):
+					# --in_replay=<s>: stop inside the goal replay, <s> before the goal.
+					if match_screen.replay != null and match_screen.view_time >= found_at - float(_args.in_replay):
+						break
+					continue
 				if match_screen.view_time >= found_at + after:
 					break
 				continue
@@ -405,6 +456,8 @@ func _capture() -> void:
 			if found_at < 0.0:
 				var events := match_screen.manager.state.events
 				for k in range(start, events.size()):
+					if _args.has("pattern") and events[k].get("kind", "") != _args.pattern:
+						continue
 					if events[k]["type"] == wanted:
 						found_at = float(events[k]["t"])
 						print("found ", wanted, " at ", found_at, " ", events[k])
@@ -454,4 +507,26 @@ func _capture() -> void:
 	var image := get_viewport().get_texture().get_image()
 	var path := String(_args["capture"])
 	print("capture ", path, " ", image.get_size(), " -> ", error_string(image.save_png(path)))
+	_record_audio_stop()
 	get_tree().quit()
+
+
+## --record_audio=<wav>: keeps everything the game plays (master bus) until
+## the capture, as proof of the sounds (a screenshot cannot show them).
+var _recorder: AudioEffectRecord
+
+
+func _record_audio_start() -> void:
+	_recorder = AudioEffectRecord.new()
+	AudioServer.add_bus_effect(0, _recorder)
+	_recorder.set_recording_active(true)
+
+
+func _record_audio_stop() -> void:
+	if _recorder == null:
+		return
+	_recorder.set_recording_active(false)
+	var sound := _recorder.get_recording()
+	var path := String(_args["record_audio"])
+	print("audio ", path, " ", "%.1f s" % sound.get_length() if sound != null else "nothing", " -> ",
+		error_string(sound.save_to_wav(path)) if sound != null else "")

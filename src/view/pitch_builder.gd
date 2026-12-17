@@ -18,8 +18,17 @@ static func build(cfg: SimConfig) -> Node3D:
 	_grass(root, cfg)
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_goal(cfg, side))
-	_boards(root, cfg)
-	_trees(root, cfg)
+	var academy := preload("res://src/view/academy.gd")
+	root.add_child(academy.new().build(cfg))
+	# One coach in his technical area, between the touchline and the boards,
+	# in front of his bench (benches at x = +-5.2, behind the boards).
+	var z := cfg.half_width + GameData.view("board_distance") * 0.55
+	for side: float in [-1.0, 1.0]:
+		var coach: MeshInstance3D = academy.new().coach("21a5b1" if side < 0 else "f07048", "e1a071" if side < 0 else "9e6044")
+		coach.name = "CoachLeft" if side < 0 else "CoachRight"
+		coach.position = Vector3(side * 5.2, 0.0, -z)
+		coach.set_meta("home", coach.position)
+		root.add_child(coach)
 	return root
 
 
@@ -45,27 +54,43 @@ static func ball() -> MeshInstance3D:
 
 static func _environment(root: Node3D) -> void:
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#3d8fe0")
-	sky_material.sky_horizon_color = Color("#bfe2ff")
-	sky_material.ground_horizon_color = Color("#bfe2ff")
+	sky_material.sky_top_color = Color("#56a7cd")
+	sky_material.sky_horizon_color = Color("#ffdbb0")
+	sky_material.ground_horizon_color = Color("#ffdbb0")
 	sky_material.ground_bottom_color = Color("#3b6b35")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.42
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#d0e2ff")
+	env.glow_enabled = float(GameData.quality().get("glow", 0.0)) > 0.0
+	env.glow_intensity = float(GameData.quality().get("glow", 0.0))
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# The web renderer lights in another colour space: bring the colours
+		# back towards the mobile renderer's (measured side by side).
+		var fix: Dictionary = GameData.read("view_tuning.json")["compatibility_colour"]
+		env.adjustment_enabled = true
+		env.adjustment_brightness = float(fix["brightness"])
+		env.adjustment_contrast = float(fix["contrast"])
+		env.adjustment_saturation = float(fix["saturation"])
 	var world := WorldEnvironment.new()
 	world.environment = env
 	root.add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-52.0, -35.0, 0.0)
-	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
+	sun.rotation_degrees = Vector3(-36.0, -127.0, 0.0)
+	sun.light_color = Color("#ffe4b9")
+	sun.light_energy = 1.08
+	sun.shadow_enabled = GameData.quality()["sun_shadows"]
+	if not GameData.quality()["outline"]:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_bias = 0.035
+	sun.shadow_normal_bias = 0.7
+	sun.directional_shadow_max_distance = 48.0
 	root.add_child(sun)
 
 
@@ -126,6 +151,9 @@ static func _bar(at: Vector3, rotation_degrees: Vector3, length: float, material
 static func _net_panel(at: Vector3, rotation_degrees: Vector3, size: Vector2, material: Material) -> MeshInstance3D:
 	var quad := QuadMesh.new()
 	quad.size = size
+	if rotation_degrees.y != 0.0:
+		quad.subdivide_width = 9
+		quad.subdivide_depth = 5
 	var node := MeshInstance3D.new()
 	node.mesh = quad
 	node.material_override = material
@@ -135,73 +163,16 @@ static func _net_panel(at: Vector3, rotation_degrees: Vector3, size: Vector2, ma
 	return node
 
 
-static func _boards(root: Node3D, cfg: SimConfig) -> void:
-	var gap := GameData.view("board_distance")
-	var height := GameData.view("board_height")
-	var colors := [Color("#2f7de1"), Color("#ffffff"), Color("#f2c230"), Color("#e2453c")]
-	var half_x := cfg.half_length + gap
-	var half_z := cfg.half_width + gap
-	var segment := 3.5
-	var index := 0
-	# Long sides (the near one is left open so the camera sees the game).
-	var x := -half_x
-	while x < half_x - 0.01:
-		var length := minf(segment, half_x - x)
-		root.add_child(_board(Vector3(x + length * 0.5, height * 0.5, -half_z), Vector3(length, height, 0.08), colors[index % colors.size()]))
-		index += 1
-		x += length
-	for side: float in [-1.0, 1.0]:
-		var z := -half_z
-		while z < half_z - 0.01:
-			var length := minf(segment, half_z - z)
-			root.add_child(_board(Vector3(side * half_x, height * 0.5, z + length * 0.5), Vector3(0.08, height, length), colors[index % colors.size()]))
-			index += 1
-			z += length
-
-
-static func _board(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	var node := MeshInstance3D.new()
-	node.mesh = box
-	node.material_override = material
-	node.position = at
-	return node
-
-
-static func _trees(root: Node3D, cfg: SimConfig) -> void:
-	var trunk_material := StandardMaterial3D.new()
-	trunk_material.albedo_color = Color("#6b4a2b")
-	var leaf_material := StandardMaterial3D.new()
-	leaf_material.albedo_color = Color("#2f6b33")
-	var far_z := -(cfg.half_width + 7.0)
-	var x := -cfg.half_length - 8.0
-	var step := 4.6
-	var i := 0
-	while x <= cfg.half_length + 8.0:
-		var tree := Node3D.new()
-		tree.position = Vector3(x, 0.0, far_z - float(i % 3) * 1.4)
-		var trunk := CylinderMesh.new()
-		trunk.top_radius = 0.18
-		trunk.bottom_radius = 0.25
-		trunk.height = 2.0
-		var trunk_node := MeshInstance3D.new()
-		trunk_node.mesh = trunk
-		trunk_node.material_override = trunk_material
-		trunk_node.position.y = 1.0
-		tree.add_child(trunk_node)
-		var crown := SphereMesh.new()
-		var size := 1.8 + float((i * 7) % 5) * 0.25
-		crown.radius = size
-		crown.height = size * 2.2
-		var crown_node := MeshInstance3D.new()
-		crown_node.mesh = crown
-		crown_node.material_override = leaf_material
-		crown_node.position.y = 2.0 + size
-		tree.add_child(crown_node)
-		root.add_child(tree)
-		x += step
-		i += 1
+static func contact_shadows(count: int) -> MultiMeshInstance3D:
+	var marks := MultiMeshInstance3D.new()
+	marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.0, 0.72)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://src/shaders/ground_contact.gdshader")
+	plane.material = mat
+	marks.multimesh = MultiMesh.new()
+	marks.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	marks.multimesh.mesh = plane
+	marks.multimesh.instance_count = count
+	return marks

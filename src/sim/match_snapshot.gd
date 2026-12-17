@@ -28,6 +28,7 @@ static func capture(manager: MatchManager) -> Dictionary:
 		brains.append(_vars_of(brain))
 	return {
 		"state": fields,
+		"rules": manager.cfg.rules.duplicate(true), "tuning": manager.cfg.tuning.duplicate(true),
 		"events_before": state.events_before + state.events.size(),
 		"rng_seed": state.rng.seed,
 		"rng_state": state.rng.state,
@@ -43,14 +44,18 @@ static func capture(manager: MatchManager) -> Dictionary:
 ## A new match in the exact state of `snap`. `config` defaults to the game's.
 static func restore(snap: Dictionary, config: SimConfig = null) -> MatchManager:
 	var manager := MatchManager.new()
+	if config == null and snap.has("rules") and snap.has("tuning"):
+		config = SimConfig.from_dictionaries(snap["rules"].duplicate(true), snap["tuning"].duplicate(true))
 	manager.cfg = config if config != null else SimConfig.load_default()
 	var state := MatchState.new()
 	state.cfg = manager.cfg
 	manager.state = state
 	manager.engine = TacticalEngine.new(state)
+	manager.engine.child_input = manager.controller
 	manager.actions = BallActions.new(state, manager.engine)
 	manager.ai = AIPlayerController.new(state, manager.engine, manager.actions)
 	manager.brains = [TeamBrain.new(0, state, manager.engine), TeamBrain.new(1, state, manager.engine)]
+	manager.attach_duels()
 	var fields: Dictionary = snap["state"]
 	for key: String in fields:
 		var value: Variant = fields[key]

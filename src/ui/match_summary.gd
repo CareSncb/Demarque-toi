@@ -119,7 +119,7 @@ func open(entry: Dictionary, finished: bool, lines: Array[String] = [], button_t
 	home_button.text = button_text if not button_text.is_empty() else GameData.text("stats.home")
 	_title.text = GameData.text("stats.title_end" if finished else "stats.title_left")
 	var score: Array = entry["score"]
-	_score.text = "%s  ·  %s" % [GameData.text("stats.score_line") % [int(score[0]), int(score[1]), String(entry.get("opponent", GameData.text("away_team")))],
+	_score.text = "%s  ·  %s" % [GameData.text("stats.score_line") % [String(entry.get("club", GameData.text("home_team"))), int(score[0]), int(score[1]), String(entry.get("opponent", GameData.text("away_team")))],
 		GameData.text("stats.played") % roundi(float(entry["played_seconds"]) / 60.0)]
 	var c: Dictionary = entry["counts"]
 	var k: Dictionary = entry["coach"]
